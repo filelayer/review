@@ -1,0 +1,18 @@
+{
+  "name": "@filelayer/review",
+  "version": "0.0.0-dev",
+  "description": "Free reviewer of user-file security for any app and any stack: who can read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS, inline content types. CLI, Agent Skill and MCP server. Sends nothing anywhere.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "author": "Filelayer (https://filelayer.dev)",
+  "repository": { "type": "git", "url": "git+https://github.com/filelayer/review.git" },
+  "engines": { "node": ">=22" },
+  "bin": { "filelayer-review": "src/cli.js" },
+  "files": ["LICENSE", "README.md", "rules/", "schema/", "src/"],
+  "scripts": {
+    "test": "node --test 'test/*.test.js'",
+    "gen": "node tools/gen-rule-docs.mjs",
+    "verify": "node tools/verify.mjs"
+  },
+  "keywords": ["security", "file upload", "signed url", "s3", "r2", "idor", "multi-tenant", "cors", "mcp", "agent skill"]
+}

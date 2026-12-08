@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { main } from '../src/cli.js';
+
+const capture = () => { const o = { out: '', err: '' }; return { o, io: { out: { write: (s) => { o.out += s; } }, err: { write: (s) => { o.err += s; } } } }; };
+
+test('help names the maker and says it sends nothing anywhere', async () => {
+  const { o, io } = capture();
+  assert.equal(await main([], io), 0);
+  assert.match(o.out, /Made by Filelayer/); assert.match(o.out, /Sends nothing anywhere/);
+});
+
+test('explain gives why, when it is not a problem, and the fix; unknown ids exit 2', async () => {
+  const { o, io } = capture();
+  assert.equal(await main(['explain', 'fr-b01'], io), 0);
+  assert.match(o.out, /Why it matters/); assert.match(o.out, /When it is not a problem/); assert.match(o.out, /Fix:/);
+  assert.equal(await main(['explain', 'FR-X00'], io), 2);
+});
+
+test('commands not built yet say so and exit 2 instead of printing an empty clean report', async () => {
+  const { o, io } = capture();
+  assert.equal(await main(['scan', '.'], io), 2);
+  assert.match(o.err, /not implemented yet/);
+  assert.equal(o.out, '');
+});
