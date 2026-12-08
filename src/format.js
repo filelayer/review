@@ -37,6 +37,11 @@ export function renderMarkdown(r) {
     }
     out.push('');
   }
+  if (r.proofs?.length) {
+    out.push('### Checks run against the app', '', '| Result | Check | Request | Answer |', '|---|---|---|---|');
+    for (const p of r.proofs) out.push(`| ${p.result}${p.rule ? ` ${p.rule}` : ''} | ${p.check} | ${p.request ? `\`${p.request}\` as ${p.as}` : ''} | ${p.answer ?? ''} |`);
+    out.push('');
+  }
   out.push(`Checked: ${r.checked.join('; ')}`, '');
   if (r.notChecked.length) out.push(`Not checked: ${r.notChecked.map((n) => `${n.what} (${n.reason})`).join('; ')}`, '');
   out.push(`_${r.disclaimer}_`, '');

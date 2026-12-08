@@ -1,0 +1,78 @@
+// A small app for prove's tests: two users in two workspaces, files, a listing, a signed-URL
+// route, share links and deletes. Safe by default; each flag opens exactly one hole.
+import http from 'node:http';
+
+export const FLAGS = ['readNoOwner', 'listAll', 'anonRead', 'workspaceHeader', 'workspaceQuery', 'revokedStillWorks', 'inlineHtml', 'noNosniff', 'corsReflect', 'longSigned', 'deleteNoOwner'];
+
+export async function startApp(flags = {}) {
+  const users = { alice: 'ws_a', bob: 'ws_b' };
+  const files = new Map([
+    ['f_a1', { ws: 'ws_a', type: 'text/plain', body: 'alice private notes' }],
+    ['f_a2', { ws: 'ws_a', type: 'text/html', body: '<p>alice page</p>' }],
+    ['f_b1', { ws: 'ws_b', type: 'text/plain', body: 'bob notes' }],
+  ]);
+  const links = new Map([['tok_revoked_aaaaaaaaaaaa', { file: 'f_a1', revoked: true }], ['tok_live_bbbbbbbbbbbbbbbb', { file: 'f_a1', revoked: false }]]);
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const sid = /sid=(\w+)/.exec(req.headers.cookie ?? '')?.[1];
+    let ws = users[sid] ?? null;
+    if (flags.workspaceHeader && req.headers['x-workspace-id']) ws = req.headers['x-workspace-id'];
+    if (flags.workspaceQuery && url.searchParams.get('workspace')) ws = url.searchParams.get('workspace');
+    const origin = req.headers.origin;
+    const cors = {};
+    if (origin && (origin === 'https://app.example' || flags.corsReflect)) Object.assign(cors, { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' });
+    const send = (status, body = '', headers = {}) => { res.writeHead(status, { ...cors, ...headers }); res.end(body); };
+    if (req.method === 'OPTIONS') return send(204, '', { 'access-control-allow-methods': 'GET' });
+
+    const seg = url.pathname.split('/').filter(Boolean);
+    if (seg[0] === 's' && seg[1]) {
+      const l = links.get(seg[1]);
+      if (!l || (l.revoked && !flags.revokedStillWorks)) return send(404);
+      return send(200, files.get(l.file).body, { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' });
+    }
+    if (seg[0] !== 'api' || seg[1] !== 'files') return send(404);
+    if (!ws && !(flags.anonRead && req.method === 'GET' && seg[2])) return send(401);
+    if (req.method === 'GET' && seg.length === 2) {
+      const list = [...files].filter(([, f]) => flags.listAll || f.ws === ws).map(([id]) => ({ id }));
+      return send(200, JSON.stringify({ files: list }), { 'content-type': 'application/json' });
+    }
+    const f = files.get(seg[2]);
+    const mine = f && (flags.readNoOwner || (flags.anonRead && !ws) || f.ws === ws);
+    if (req.method === 'GET' && seg[3] === 'url') {
+      if (!mine) return send(404);
+      const life = flags.longSigned ? 604800 : 300;
+      return send(200, JSON.stringify({ url: `https://bucket.example/${seg[2]}?X-Amz-Expires=${life}&X-Amz-Signature=abc` }), { 'content-type': 'application/json' });
+    }
+    if (req.method === 'GET') {
+      // Like many apps, the page route answers 200 with an error body instead of 404.
+      if (!mine && seg[2] === 'f_a2') return send(200, JSON.stringify({ error: 'not_found' }), { 'content-type': 'application/json' });
+      if (!mine) return send(404);
+      const h = { 'content-type': f.type };
+      if (!flags.noNosniff) h['x-content-type-options'] = 'nosniff';
+      if (f.type === 'text/html' && !flags.inlineHtml) h['content-disposition'] = 'attachment';
+      return send(200, f.body, h);
+    }
+    if (req.method === 'DELETE') {
+      if (!f || !(flags.deleteNoOwner || f.ws === ws)) return send(404);
+      files.delete(seg[2]);
+      return send(204);
+    }
+    return send(405);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { base, close: () => new Promise((r) => server.close(r)) };
+}
+
+export const ENV = { REVIEW_SESSION_A: 'Cookie: sid=alice', REVIEW_SESSION_B: 'sid=bob' };
+export const config = (base, extra = {}) => ({
+  baseUrl: base,
+  sessions: { a: { env: 'REVIEW_SESSION_A' }, b: { env: 'REVIEW_SESSION_B' } },
+  files: [
+    { name: 'notes', read: '/api/files/f_a1', list: '/api/files', id: 'f_a1', workspace: 'ws_a' },
+    { name: 'page', read: '/api/files/f_a2' },
+    { name: 'signed link', read: '/api/files/f_a1/url' },
+  ],
+  links: [{ url: '/s/tok_revoked_aaaaaaaaaaaa', state: 'revoked' }],
+  ...extra,
+});

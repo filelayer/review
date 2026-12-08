@@ -17,9 +17,9 @@ test('explain gives why, when it is not a problem, and the fix; unknown ids exit
   assert.equal(await main(['explain', 'FR-X00'], io), 2);
 });
 
-test('commands not built yet say so and exit 2 instead of printing an empty clean report', async () => {
+test('prove without a config is a usage error and prints no report', async () => {
   const { o, io } = capture();
-  assert.equal(await main(['prove', 'x.json'], io), 2);
-  assert.match(o.err, /not implemented yet/);
+  await assert.rejects(main(['prove'], io), /one config file/);
+  await assert.rejects(main(['prove', '/no/such/file.json'], io), /cannot read it as JSON/);
   assert.equal(o.out, '');
 });

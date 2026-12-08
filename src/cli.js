@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { renderRules, renderText } from './report.js';
 import { renderJson, renderSarif, renderMarkdown } from './format.js';
 import { scan, UsageError } from './scan/index.js';
+import { prove, loadConfig } from './prove/index.js';
 import { ruleById } from './rules/registry.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -23,7 +24,9 @@ Usage:
       --strict                            exit 3 when part of the folder could not be analysed
       --only FR-B01,FR-U01                run only these rules
       --config <file>                     silencing file (default filelayer-review.json in dir)
-  filelayer-review prove <config>    two real sessions against the running app (not ready yet)
+  filelayer-review prove <config>    two real sessions against the running app
+      same --format and --fail-on; --strict exits 3 when a check could not run.
+      Sessions are read only from the environment variables the config names.
   filelayer-review rules             list every rule
   filelayer-review explain <id>      what a rule detects, why it matters, how to fix it
   filelayer-review --version
@@ -46,12 +49,41 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
     io.out.write(`${r.id} ${r.title}\nseverity: ${r.severity}; can claim: ${r.claims}; raised by: ${r.detector.join(', ')}\n\nWhy it matters: ${r.why}\nWhen it is not a problem: ${r.falsePositives}\nFix: ${r.fix}\n`);
     return 0;
   }
-  if (cmd === 'prove') { io.err.write(`prove is not implemented yet in ${pkg.version}.\n`); return 2; }
+  if (cmd === 'prove') return runProve(rest, io);
   io.err.write(`unknown command: ${cmd}\n\n${HELP}`);
   return 2;
 }
 
 const RANK = { high: 0, medium: 1, low: 2 };
+function parseCommon(args, opt) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const val = () => { const v = args[++i]; if (v === undefined) throw new UsageError(`${a} needs a value`); return v; };
+    if (a === '--format') opt.format = val();
+    else if (a === '--fail-on') opt.failOn = val();
+    else if (a === '--strict') opt.strict = true;
+    else if (a === '--only' && 'only' in opt) opt.only = val().split(',').map((s) => s.trim().toUpperCase());
+    else if (a === '--config' && 'config' in opt) opt.config = val();
+    else if (a.startsWith('-')) throw new UsageError(`unknown option ${a}`);
+    else opt.positional.push(a);
+  }
+  if (!['text', 'json', 'sarif', 'markdown'].includes(opt.format)) throw new UsageError(`--format must be text, json, sarif or markdown`);
+  if (!['high', 'medium', 'low', 'none'].includes(opt.failOn)) throw new UsageError(`--fail-on must be high, medium, low or none`);
+  return opt;
+}
+const RENDER = () => ({ text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown });
+const failing = (report, failOn) => failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[failOn]);
+
+async function runProve(args, io) {
+  const opt = parseCommon(args, { format: 'text', failOn: 'high', strict: false, positional: [] });
+  if (opt.positional.length !== 1) throw new UsageError('prove needs one config file: filelayer-review prove review.prove.json');
+  const report = await prove(loadConfig(opt.positional[0]));
+  io.out.write(RENDER()[opt.format](report));
+  if (failing(report, opt.failOn)) return 1;
+  if (opt.strict && report.proofs.some((p) => p.result === 'not run')) return 3;
+  return 0;
+}
+
 function runScan(args, io) {
   const opt = { format: 'text', failOn: 'high', strict: false, dir: '.' };
   for (let i = 0; i < args.length; i++) {

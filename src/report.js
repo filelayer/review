@@ -62,6 +62,11 @@ export function renderText(report) {
     }
     out.push('');
   }
+  if (report.proofs?.length) {
+    out.push('Checks run against the app');
+    for (const p of report.proofs) out.push(`  ${p.result === 'finding' ? 'FOUND  ' : p.result === 'ok' ? 'ok     ' : 'not run'} ${p.check}${p.request ? `: ${p.request} as ${p.as} -> ${p.answer}` : ''}${p.rule ? ` [${p.rule}]` : ''}`);
+    out.push('');
+  }
   if (report.notes.length) {
     out.push('Notes');
     for (const n of report.notes) out.push(`  ${n}`);

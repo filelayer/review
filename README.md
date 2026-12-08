@@ -14,8 +14,17 @@ running, it proves cross-workspace reads with two real sessions.
 It reads JavaScript and TypeScript, Terraform, CloudFormation and JSON policy and
 CORS files, Supabase SQL migrations and Firebase storage rules. Other languages are
 listed as not analysed. Findings read from code are marked suspected and say what
-they depend on; confirmed means a literal setting says so. The two-session proof
-against the running app, the Agent Skill and the MCP server are being built. Rules
+they depend on; confirmed means a literal setting says so. 
+With the app running, `prove` checks it with two real sessions:
+
+    REVIEW_SESSION_A='Cookie: sid=...' REVIEW_SESSION_B='Cookie: sid=...' \
+      node src/cli.js prove review.prove.json
+
+It reads with A, then tries the same as B and with no session, naming A's workspace,
+listing, through revoked links and from a foreign origin. It sends only GET, HEAD and
+OPTIONS unless you allow writes, reaches only the app, and never prints a session or
+a file's content. The config format is in [docs/DESIGN.md](docs/DESIGN.md). The
+Agent Skill and the MCP server are being built. Rules
 are in [rules/](rules/).
 
 To silence a rule, add `filelayer-review.json` to the folder you scan, with a reason

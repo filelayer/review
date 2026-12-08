@@ -221,6 +221,13 @@ export const RULES = [
     falsePositives: 'None: the test origin is not one you own.',
     fix: 'Echo only origins from a fixed list, and never allow credentials with a wildcard or reflected origin.',
   },
+  {
+    id: 'FR-P07', category: 'proof', severity: 'high', detector: ['prove'], claims: 'confirmed',
+    title: 'User B changed or deleted a file of user A',
+    why: 'Observed: after B\'s request, A\'s file was gone or different.',
+    falsePositives: 'A and B share the workspace the file belongs to and B is allowed to edit it, or something else changed the file during the run.',
+    fix: 'Check that the caller owns the file, or belongs to its workspace with a role that may edit, before any replace or delete.',
+  },
 ];
 
 export const CATEGORIES = {

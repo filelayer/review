@@ -60,25 +60,42 @@ The app is unknown, so the user (or the agent through the skill) describes it in
   "baseUrl": "http://localhost:3000",
   "sessions": { "a": { "env": "REVIEW_SESSION_A" }, "b": { "env": "REVIEW_SESSION_B" } },
   "files": [
-    { "read": "/api/files/f_123", "list": "/api/files", "id": "f_123",
-      "workspace": "ws_a" }
+    { "name": "notes", "read": "/api/files/f_123", "list": "/api/files", "id": "f_123", "workspace": "ws_a" },
+    { "name": "notes (delete)", "read": "/api/files/f_456",
+      "writes": [ { "method": "DELETE", "path": "/api/files/f_456" } ] }
   ],
-  "links": [ { "url": "/s/abc", "revoked": true } ],
-  "origin": "https://attacker.invalid"
+  "links": [ { "url": "/s/abc...", "state": "revoked" } ],
+  "origin": "https://not-your-app.invalid",
+  "allowWrites": false
 }
 ```
 
-Sessions come only from environment variables (a full `Cookie:` or `Authorization:` header
-value), never from arguments, and are never printed. For each file: A reads it (the baseline, so
-a refusal to B means something), then B, then nobody, then B naming A's workspace in the usual
-headers and query parameters. B's answer counts as a leak when it is a success carrying A's
-content (same body hash) or A's id. Listings: B's list must not hold A's id. Links marked
-revoked or expired must not serve. File responses are checked for inline risky types and
-`nosniff`; a CORS preflight from the foreign origin must not be allowed with credentials.
+Each session variable holds a header line (`Cookie: sid=...` or `Authorization: Bearer ...`,
+one per line) or a bare cookie string. Sessions are read only from the environment, never from
+the config or the command line, and never printed. The same value for A and B is refused.
 
-By default the run sends only GET, HEAD and OPTIONS. Writes (B trying to replace or delete) need
-`allowWrites: true` and act only on files the user created for the test. The network client
-reaches only `baseUrl`'s origin and never follows a redirect elsewhere.
+For each file, in order:
+
+1. A reads it. This is the baseline: if A cannot read its own file, every check on it is listed
+   as not run, never as passed.
+2. B, then nobody, read it. A leak is a success with the same content as A's (same sha256, not
+   empty) or a redirect to the same target. A success with other content is a note, not a finding.
+3. If B was refused, B reads it again naming A's workspace in the usual headers, then in the
+   query (FR-P04).
+4. With `list` and `id`: A's listing must hold the id (baseline); B's and nobody's must not.
+5. A's answer as a browser sees it: a type that runs, served inline (FR-T01); no nosniff (FR-T02).
+6. A signed URL in A's answer (a redirect or a URL in JSON) that lives more than one hour (FR-U01).
+   The URL is never printed.
+7. A preflight and a request from a foreign origin must not be allowed with credentials (FR-P06).
+8. With `allowWrites: true` and `writes`: B sends each write, then A reads again; a missing or
+   changed file is FR-P07. Use files created for the test.
+
+Each link with `state` revoked or expired must not serve, to anyone (FR-P05). Long tokens are
+masked in the output.
+
+By default the run sends only GET, HEAD and OPTIONS. The network client reaches only `baseUrl`'s
+origin and never follows a redirect elsewhere; paths must start with `/`. Response bodies are
+never printed: only status, size and a hash prefix.
 
 ## Privacy
 
