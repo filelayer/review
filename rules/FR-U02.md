@@ -3,7 +3,7 @@
 - Category: Signed and public URLs
 - Severity: high
 - Can claim: suspected (read from code; the finding says what it depends on)
-- Raised by: static, skill
+- Raised by: skill
 
 ## Why it matters
 

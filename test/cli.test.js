@@ -6,7 +6,7 @@ const capture = () => { const o = { out: '', err: '' }; return { o, io: { out: {
 
 test('help names the maker and says it sends nothing anywhere', async () => {
   const { o, io } = capture();
-  assert.equal(await main([], io), 0);
+  assert.equal(await main(['--help'], io), 0);
   assert.match(o.out, /Made by Filelayer/); assert.match(o.out, /Sends nothing anywhere/);
 });
 
@@ -19,7 +19,7 @@ test('explain gives why, when it is not a problem, and the fix; unknown ids exit
 
 test('commands not built yet say so and exit 2 instead of printing an empty clean report', async () => {
   const { o, io } = capture();
-  assert.equal(await main(['scan', '.'], io), 2);
+  assert.equal(await main(['prove', 'x.json'], io), 2);
   assert.match(o.err, /not implemented yet/);
   assert.equal(o.out, '');
 });

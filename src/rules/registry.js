@@ -102,7 +102,7 @@ export const RULES = [
     fix: 'Sign downloads for minutes, not hours or days, and sign again when the user asks again.',
   },
   {
-    id: 'FR-U02', category: 'url', severity: 'high', detector: ['static', 'skill'], claims: 'suspected',
+    id: 'FR-U02', category: 'url', severity: 'high', detector: ['skill'], claims: 'suspected',
     title: 'A permanent public URL is handed out for a file that looks private',
     why: 'An unsigned URL never expires and needs no session, so whoever gets it keeps access for good.',
     falsePositives: 'The file is public by design.',

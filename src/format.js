@@ -1,0 +1,44 @@
+// JSON, SARIF 2.1.0 and Markdown renderings of a report. Text lives in report.js.
+import { ruleById } from './rules/registry.js';
+
+export const renderJson = (r) => JSON.stringify(r, null, 2) + '\n';
+
+export function renderSarif(r) {
+  const used = [...new Set(r.findings.map((f) => f.rule))];
+  const level = { high: 'error', medium: 'warning', low: 'note' };
+  return JSON.stringify({
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [{
+      tool: { driver: {
+        name: r.tool.name, version: r.tool.version, informationUri: 'https://github.com/filelayer/review',
+        rules: used.map((id) => { const x = ruleById(id); return { id, name: id, shortDescription: { text: x.title }, fullDescription: { text: x.why }, help: { text: `Fix: ${x.fix}\nNot a problem when: ${x.falsePositives}` }, helpUri: `https://github.com/filelayer/review/blob/main/rules/${id}.md`, defaultConfiguration: { level: level[x.severity] } }; }),
+      } },
+      results: r.findings.filter((f) => f.file).map((f) => ({
+        ruleId: f.rule, level: level[f.severity],
+        message: { text: `${f.status === 'confirmed' ? 'Confirmed' : 'Suspected'}: ${f.title}.${f.evidence ? ` ${f.evidence}.` : ''}${f.dependsOn ? ` Depends on: ${f.dependsOn}` : ''} Fix: ${f.fix}` },
+        locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: f.line ?? 1 } } }],
+        properties: { status: f.status },
+      })),
+    }],
+  }, null, 2) + '\n';
+}
+
+export function renderMarkdown(r) {
+  const out = [`## File security review`, '', `${r.tool.name} ${r.tool.version}. ${r.tool.maker}`, ''];
+  for (const [status, h] of [['confirmed', 'Confirmed'], ['suspected', 'Suspected (read from code; check what each depends on)']]) {
+    const list = r.findings.filter((f) => f.status === status);
+    out.push(`### ${h}: ${list.length}`, '');
+    for (const f of list) {
+      out.push(`- **${f.rule}** (${f.severity}) \`${f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : 'running app'}\`: ${f.title}`);
+      if (f.evidence) out.push(`  - evidence: ${f.evidence}`);
+      if (f.dependsOn) out.push(`  - depends on: ${f.dependsOn}`);
+      out.push(`  - fix: ${f.fix}`);
+    }
+    out.push('');
+  }
+  out.push(`Checked: ${r.checked.join('; ')}`, '');
+  if (r.notChecked.length) out.push(`Not checked: ${r.notChecked.map((n) => `${n.what} (${n.reason})`).join('; ')}`, '');
+  out.push(`_${r.disclaimer}_`, '');
+  return out.join('\n');
+}

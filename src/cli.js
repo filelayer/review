@@ -3,7 +3,9 @@
 // anywhere, except to the app under test when the user runs `prove` against it.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { renderRules } from './report.js';
+import { renderRules, renderText } from './report.js';
+import { renderJson, renderSarif, renderMarkdown } from './format.js';
+import { scan, UsageError } from './scan/index.js';
 import { ruleById } from './rules/registry.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -15,16 +17,27 @@ buckets, signed and public URLs, link expiry and revocation, CORS, and content
 types served inline. Any app, any stack. Sends nothing anywhere.
 
 Usage:
+  filelayer-review [scan] [dir]      read the code in dir (default: the current folder)
+      --format text|json|sarif|markdown   (default text)
+      --fail-on high|medium|low|none      exit 1 when a finding is at or above (default high)
+      --strict                            exit 3 when part of the folder could not be analysed
+      --only FR-B01,FR-U01                run only these rules
+      --config <file>                     silencing file (default filelayer-review.json in dir)
+  filelayer-review prove <config>    two real sessions against the running app (not ready yet)
   filelayer-review rules             list every rule
   filelayer-review explain <id>      what a rule detects, why it matters, how to fix it
-  filelayer-review scan [dir]        read the code in dir (not ready yet)
-  filelayer-review prove <config>    two real sessions against the running app (not ready yet)
   filelayer-review --version
+
+Exit codes: 0 nothing at or above --fail-on; 1 a finding at or above it; 2 usage or
+configuration error; 3 with --strict, part of the folder could not be analysed.
 `;
 
 export async function main(argv, io = { out: process.stdout, err: process.stderr }) {
   const [cmd, ...rest] = argv;
-  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') { io.out.write(HELP); return 0; }
+  if (cmd === undefined || cmd === 'scan' || (cmd.startsWith('-') && !['--help', '-h', '--version', '-v'].includes(cmd)) || (!['help', 'rules', 'explain', 'prove', '--help', '-h', '--version', '-v'].includes(cmd) && !cmd.startsWith('-'))) {
+    return runScan(cmd === 'scan' ? rest : argv, io);
+  }
+  if (cmd === '--help' || cmd === '-h' || cmd === 'help') { io.out.write(HELP); return 0; }
   if (cmd === '--version' || cmd === '-v') { io.out.write(`${pkg.version}\n`); return 0; }
   if (cmd === 'rules') { io.out.write(renderRules()); return 0; }
   if (cmd === 'explain') {
@@ -33,12 +46,40 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
     io.out.write(`${r.id} ${r.title}\nseverity: ${r.severity}; can claim: ${r.claims}; raised by: ${r.detector.join(', ')}\n\nWhy it matters: ${r.why}\nWhen it is not a problem: ${r.falsePositives}\nFix: ${r.fix}\n`);
     return 0;
   }
-  if (cmd === 'scan' || cmd === 'prove') { io.err.write(`${cmd} is not implemented yet in ${pkg.version}.\n`); return 2; }
+  if (cmd === 'prove') { io.err.write(`prove is not implemented yet in ${pkg.version}.\n`); return 2; }
   io.err.write(`unknown command: ${cmd}\n\n${HELP}`);
   return 2;
 }
 
+const RANK = { high: 0, medium: 1, low: 2 };
+function runScan(args, io) {
+  const opt = { format: 'text', failOn: 'high', strict: false, dir: '.' };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const val = () => { const v = args[++i]; if (v === undefined) throw new UsageError(`${a} needs a value`); return v; };
+    if (a === '--format') opt.format = val();
+    else if (a === '--fail-on') opt.failOn = val();
+    else if (a === '--strict') opt.strict = true;
+    else if (a === '--only') opt.only = val().split(',').map((s) => s.trim().toUpperCase());
+    else if (a === '--config') opt.config = val();
+    else if (a.startsWith('-')) throw new UsageError(`unknown option ${a}`);
+    else opt.dir = a;
+  }
+  if (!['text', 'json', 'sarif', 'markdown'].includes(opt.format)) throw new UsageError(`--format must be text, json, sarif or markdown`);
+  if (!['high', 'medium', 'low', 'none'].includes(opt.failOn)) throw new UsageError(`--fail-on must be high, medium, low or none`);
+  for (const id of opt.only ?? []) if (!ruleById(id)) throw new UsageError(`--only: ${id} is not a rule`);
+  const report = scan(opt.dir, { only: opt.only, config: opt.config });
+  const render = { text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown }[opt.format];
+  io.out.write(render(report));
+  if (opt.failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[opt.failOn])) return 1;
+  if (opt.strict && report.notChecked.some((n) => /not analysed yet|over 1 MB/.test(n.reason + n.what))) return 3;
+  return 0;
+}
+
 const invoked = (() => { try { return realpathSync(process.argv[1] ?? '') === fileURLToPath(import.meta.url); } catch { return false; } })();
 if (invoked) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
+    process.stderr.write(`${e instanceof UsageError ? '' : 'internal error: '}${e.message}\n`);
+    process.exitCode = 2;
+  });
 }

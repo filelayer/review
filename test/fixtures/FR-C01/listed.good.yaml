@@ -1,0 +1,9 @@
+CorsRules:
+  - AllowedOrigins:
+      - https://app.example.com
+    AllowedMethods:
+      - PUT
+  - AllowedOrigins:
+      - "*"
+    AllowedMethods:
+      - GET

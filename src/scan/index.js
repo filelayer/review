@@ -1,0 +1,64 @@
+// scan: reads the folder it is given with the static detectors and returns one report. No network,
+// nothing loaded or run from the project.
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { walk } from './walk.js';
+import { DETECTORS } from './detectors.js';
+import { newReport, addFinding } from '../report.js';
+import { RULES, ruleById } from '../rules/registry.js';
+
+export const IGNORE_FILE = 'filelayer-review.json';
+
+export function loadIgnores(dir, path) {
+  const p = path ? resolve(path) : join(dir, IGNORE_FILE);
+  if (!existsSync(p)) return [];
+  let cfg;
+  try { cfg = JSON.parse(readFileSync(p, 'utf8')); } catch (e) { throw new UsageError(`${p}: not valid JSON (${e.message})`); }
+  const list = Array.isArray(cfg.ignore) ? cfg.ignore : [];
+  for (const [i, e] of list.entries()) {
+    if (!ruleById(e.rule)) throw new UsageError(`${p}: ignore[${i}].rule "${e.rule}" is not a rule`);
+    if (!e.reason || String(e.reason).trim().length < 5) throw new UsageError(`${p}: ignore[${i}] needs a reason`);
+  }
+  return list;
+}
+
+export class UsageError extends Error {}
+
+export function scan(dir, options = {}) {
+  const root = resolve(dir);
+  if (!existsSync(root)) throw new UsageError(`no such folder: ${dir}`);
+  const disabled = new Set(options.disable ?? []);
+  const only = options.only ? new Set(options.only) : null;
+  const ignores = options.ignores ?? loadIgnores(root, options.config);
+  const today = (options.today ?? new Date().toISOString().slice(0, 10));
+  const { files, stats } = walk(root);
+  const report = newReport({ kind: 'code', dir: options.displayDir ?? dir, files: files.length });
+  report.suppressed = [];
+
+  const detectors = DETECTORS.filter((d) => !disabled.has(d.id) && (!only || only.has(d.rule)));
+  for (const file of files) {
+    for (const d of detectors) {
+      if (!d.kinds.includes(file.kind)) continue;
+      for (const h of d.run(file)) {
+        const ign = ignores.find((e) => e.rule === d.rule && (!e.path || file.rel === e.path || file.rel.startsWith(e.path.replace(/\/?$/, '/'))) && (!e.until || e.until >= today));
+        if (ign) { report.suppressed.push({ rule: d.rule, file: file.rel, line: h.line, reason: ign.reason }); continue; }
+        if (report.findings.some((f) => f.rule === d.rule && f.file === file.rel && f.line === h.line)) continue;
+        addFinding(report, { rule: d.rule, file: file.rel, line: h.line, evidence: h.evidence });
+      }
+    }
+  }
+  report.findings.sort((a, b) => sev(a) - sev(b) || (a.status === b.status ? 0 : a.status === 'confirmed' ? -1 : 1) || a.file.localeCompare(b.file) || a.line - b.line);
+
+  const staticRules = RULES.filter((r) => r.detector.includes('static') && (!only || only.has(r.id))).map((r) => r.id);
+  const kinds = [...new Set(files.map((f) => f.kind))];
+  report.checked.push(`${files.length} files (${kinds.join(', ') || 'none'})`, `static rules ${staticRules.join(' ')}`);
+  for (const [lang, n] of Object.entries(stats.notAnalysed)) report.notChecked.push({ what: `${n} ${lang} files`, reason: 'this language is not analysed yet' });
+  if (stats.tooLarge) report.notChecked.push({ what: `${stats.tooLarge} files over 1 MB`, reason: 'skipped' });
+  if (stats.secretSkipped) report.notChecked.push({ what: `${stats.secretSkipped} secret or credential files`, reason: 'never opened' });
+  report.notChecked.push({ what: 'who can read or write whose files in route code (FR-A01, FR-A02, FR-A03), link expiry and revocation (FR-L01, FR-L02)', reason: 'needs reading the code as a reviewer: run the file-review skill in your coding agent' });
+  report.notChecked.push({ what: 'the running app', reason: 'run prove with two real sessions' });
+  return report;
+}
+
+const SEV = { high: 0, medium: 1, low: 2 };
+const sev = (f) => SEV[f.severity];

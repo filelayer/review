@@ -67,6 +67,11 @@ export function renderText(report) {
     for (const n of report.notes) out.push(`  ${n}`);
     out.push('');
   }
+  if (report.suppressed?.length) {
+    out.push(`Silenced by your config: ${report.suppressed.length}`);
+    for (const x of report.suppressed) out.push(`  [${x.rule}] ${x.file}:${x.line} (${x.reason})`);
+    out.push('');
+  }
   out.push(`Checked: ${report.checked.length ? report.checked.join(', ') : 'nothing'}`);
   if (report.notChecked.length) out.push(`Not checked: ${report.notChecked.map((n) => `${n.what} (${n.reason})`).join('; ')}`);
   out.push(report.disclaimer);

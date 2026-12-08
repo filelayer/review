@@ -1,0 +1,424 @@
+// Static detectors. Each one has an id (<rule>/<key>), the file kinds it reads, and a function
+// that returns hits {line, evidence}. Each is kept narrow on purpose: a static finding the user
+// has to argue with costs more than one it does not raise. Every detector has a bad and a good
+// fixture under test/fixtures/<rule>/, and tools/check-mutation.mjs removes each detector in turn
+// and requires its bad fixture to stop raising the rule.
+import { blankStrings, blankJsComments, blankHashComments, blankSqlComments, lineAt, balanced, evalNumber, numericConsts } from './text.js';
+
+const ONE_HOUR = 3600;
+const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
+const hit = (text, offset, evidence, extra = {}) => ({ line: lineAt(text, offset), evidence: cut(evidence), ...extra });
+
+const REQUEST = /(searchParams\.get\(|\breq\.(body|query|params|headers)\b|\brequest\.(body|query|params)\b|\bctx\.(query|params|request\.body)\b|\bc\.req\.(query|param|header|json)\b|\b(req|request)\.headers\.get\(|\breq\.get\(|\bformData\.get\(|\bbody\.[A-Za-z_]|\bfile\.type\b)/;
+
+// Strips comments once per file and kind.
+const prepared = new WeakMap();
+function prep(file) {
+  if (!prepared.has(file)) {
+    const t = file.kind === 'js' ? blankJsComments(file.text)
+      : file.kind === 'sql' ? blankSqlComments(file.text)
+      : file.kind === 'terraform' || file.kind === 'yaml' || file.kind === 'firebase' ? blankHashComments(file.text)
+      : file.text;
+    prepared.set(file, t);
+  }
+  return prepared.get(file);
+}
+
+const codeOnly = new Map();
+function* calls(text, name) {
+  if (!codeOnly.has(text)) { if (codeOnly.size > 50) codeOnly.clear(); codeOnly.set(text, blankStrings(text)); }
+  const re = new RegExp(`\\b${name}\\s*\\(`, 'g');
+  for (const m of codeOnly.get(text).matchAll(re)) yield { at: m.index, args: balanced(text, m.index + m[0].length - 1) };
+}
+
+export const DETECTORS = [
+  // FR-U01: signed download URLs that live longer than one hour.
+  {
+    id: 'FR-U01/aws-sdk', rule: 'FR-U01', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const consts = numericConsts(t); const out = [];
+      for (const { at, args } of calls(t, 'getSignedUrl')) {
+        if (/PutObject|UploadPart|createPresignedPost/.test(args)) continue;
+        const m = /\b(expiresIn|Expires)\s*:\s*([^,}\n]+)/.exec(args);
+        if (!m) continue;
+        const s = evalNumber(m[2], consts);
+        if (s !== null && s > ONE_HOUR) out.push(hit(t, at, `getSignedUrl(... ${m[1]}: ${m[2].trim()}) = ${s} s`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-U01/supabase', rule: 'FR-U01', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const consts = numericConsts(t); const out = [];
+      for (const name of ['createSignedUrl', 'createSignedUrls']) for (const { at, args } of calls(t, name)) {
+        const parts = splitTop(args);
+        const s = parts[1] !== undefined ? evalNumber(parts[1], consts) : null;
+        if (s !== null && s > ONE_HOUR) out.push(hit(t, at, `${name}(..., ${parts[1].trim()}) = ${s} s`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-U01/gcs', rule: 'FR-U01', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const consts = numericConsts(t); const out = [];
+      for (const { at, args } of calls(t, 'getSignedUrl')) {
+        if (!/action\s*:\s*['"]read['"]/.test(args)) continue;
+        const m = /expires\s*:\s*Date\.now\(\)\s*\+\s*([^,}\n]+)/.exec(args);
+        const ms = m ? evalNumber(m[1], consts) : null;
+        if (ms !== null && ms / 1000 > ONE_HOUR) out.push(hit(t, at, `getSignedUrl({ action: 'read', expires: Date.now() + ${m[1].trim()} }) = ${ms / 1000} s`));
+      }
+      return out;
+    },
+  },
+
+  // FR-U03: presigned uploads that do not bind the size.
+  {
+    id: 'FR-U03/presigned-post', rule: 'FR-U03', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const { at, args } of calls(t, 'createPresignedPost')) {
+        if (!/content-length-range/.test(args)) out.push(hit(t, at, 'createPresignedPost without a content-length-range condition'));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-U03/presigned-put', rule: 'FR-U03', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const { at, args } of calls(t, 'getSignedUrl')) {
+        const m = /new\s+PutObjectCommand\s*\(/.exec(args);
+        if (!m) continue;
+        const params = balanced(args, m.index + m[0].length - 1);
+        if (!/\bContentLength\b/.test(params)) out.push(hit(t, at, 'getSignedUrl(new PutObjectCommand({...})) without ContentLength'));
+      }
+      return out;
+    },
+  },
+
+  // FR-B03: objects written with a public ACL.
+  {
+    id: 'FR-B03/js-acl', rule: 'FR-B03', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/\bACL\s*:\s*['"`](public-read|public-read-write)['"`]/g)) out.push(hit(t, m.index, m[0]));
+      return out;
+    },
+  },
+  {
+    id: 'FR-B03/terraform-acl', rule: 'FR-B03', kinds: ['terraform'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/\bacl\s*=\s*"(public-read|public-read-write)"/g)) out.push(hit(t, m.index, m[0]));
+      return out;
+    },
+  },
+
+  // FR-B01: bucket policies that let anyone read.
+  {
+    id: 'FR-B01/policy', rule: 'FR-B01', kinds: ['terraform', 'json', 'yaml'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/s3:(GetObject|\*)|"s3:\*"|'s3:\*'/.test(t)) return out;
+      // A statement is the smallest block holding Effect, Principal and Action.
+      const re = /Principal["']?\s*[:=]\s*(?:"\*"|'\*'|\*|\{\s*"?AWS"?\s*[:=]\s*(?:"\*"|'\*'|\[\s*"\*"\s*\])\s*\})/g;
+      for (const m of t.matchAll(re)) {
+        const start = Math.max(t.lastIndexOf('{', m.index), 0);
+        const window = t.slice(Math.max(0, m.index - 400), m.index + 400);
+        if (!/Allow/.test(window) || !/s3:(GetObject|\*)/.test(window)) continue;
+        if (/Condition/.test(window)) continue; // a condition may limit it; left to a human
+        out.push(hit(t, m.index, `Effect Allow, ${m[0]}, s3:GetObject`));
+        void start;
+      }
+      for (const m of t.matchAll(/principals\s*\{[^}]*identifiers\s*=\s*\[\s*"\*"\s*\][^}]*\}/g)) {
+        const window = t.slice(Math.max(0, m.index - 600), m.index + 600);
+        if (/s3:(GetObject|\*)/.test(window) && !/condition\s*\{/.test(window) && !/effect\s*=\s*"Deny"/.test(window)) out.push(hit(t, m.index, 'policy document principals identifiers ["*"] with s3:GetObject'));
+      }
+      return out;
+    },
+  },
+
+  // FR-B02: public access blocking turned off.
+  {
+    id: 'FR-B02/terraform', rule: 'FR-B02', kinds: ['terraform'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/resource\s+"aws_s3_bucket_public_access_block"\s+"[^"]+"\s*\{/g)) {
+        const body = balanced(t, m.index + m[0].length - 1);
+        const off = /(block_public_acls|ignore_public_acls|block_public_policy|restrict_public_buckets)\s*=\s*false/.exec(body);
+        if (off) out.push(hit(t, m.index + m[0].length + off.index, off[0]));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-B02/cloudformation', rule: 'FR-B02', kinds: ['yaml', 'json'],
+    run(file) {
+      const t = prep(file); const out = [];
+      const i = t.indexOf('PublicAccessBlockConfiguration');
+      if (i < 0) return out;
+      const body = t.slice(i, i + 400);
+      const off = /(BlockPublicAcls|IgnorePublicAcls|BlockPublicPolicy|RestrictPublicBuckets)["']?\s*:\s*["']?false/.exec(body);
+      if (off) out.push(hit(t, i + off.index, off[0]));
+      return out;
+    },
+  },
+
+  // FR-B04: buckets and stores declared public.
+  {
+    id: 'FR-B04/supabase-js', rule: 'FR-B04', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const name of ['createBucket', 'updateBucket']) for (const { at, args } of calls(t, name)) {
+        if (/\bpublic\s*:\s*true\b/.test(args)) out.push(hit(t, at, `${name}(..., { public: true })`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-B04/supabase-sql', rule: 'FR-B04', kinds: ['sql'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/insert\s+into\s+storage\.buckets\s*\(([^)]*)\)\s*values\s*([\s\S]*?);/gi)) {
+        const cols = m[1].split(',').map((c) => c.trim().replace(/"/g, '').toLowerCase());
+        const idx = cols.indexOf('public');
+        if (idx < 0) continue;
+        for (const row of m[2].matchAll(/\(([^)]*)\)/g)) {
+          const vals = row[1].split(',').map((v) => v.trim().toLowerCase());
+          if (vals[idx] === 'true') out.push(hit(t, m.index + m[0].indexOf(row[0]), `insert into storage.buckets ... public = true (${cut(vals[cols.indexOf('id')] ?? vals[0], 40)})`));
+        }
+      }
+      for (const m of t.matchAll(/update\s+storage\.buckets\s+set\s+public\s*=\s*true/gi)) out.push(hit(t, m.index, m[0]));
+      return out;
+    },
+  },
+  {
+    id: 'FR-B04/gcs', rule: 'FR-B04', kinds: ['js', 'terraform'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (file.kind === 'js') {
+        for (const m of t.matchAll(/\.makePublic\s*\(|predefinedAcl\s*:\s*['"]publicRead['"]/g)) out.push(hit(t, m.index, m[0]));
+      } else {
+        for (const m of t.matchAll(/resource\s+"google_storage_bucket_iam_(member|binding)"\s+"[^"]+"\s*\{/g)) {
+          const body = balanced(t, m.index + m[0].length - 1);
+          if (/"allUsers"|"allAuthenticatedUsers"/.test(body) && /objectViewer|legacyObjectReader|objectReader/.test(body)) out.push(hit(t, m.index, `google_storage_bucket_iam_${m[1]} grants allUsers object read`));
+        }
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-B04/firebase-rules', rule: 'FR-B04', kinds: ['firebase'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/service\s+firebase\.storage/.test(t)) return out;
+      for (const m of t.matchAll(/allow\s+([a-z, ]+?)\s*(?::\s*if\s+true\s*)?;/g)) {
+        if (/:\s*if\s+(?!true)/.test(m[0])) continue;
+        if (/\b(read|get|list|write|create|update|delete)\b/.test(m[1])) out.push(hit(t, m.index, m[0]));
+      }
+      return out;
+    },
+  },
+
+  // FR-B05: storage rules tied to nothing but being signed in, or to the bucket name.
+  {
+    id: 'FR-B05/supabase-policy', rule: 'FR-B05', kinds: ['sql'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/create\s+policy\s+[\s\S]*?\bon\s+storage\.objects\b[\s\S]*?;/gi)) {
+        const s = m[0];
+        if (/\bto\s+(service_role|postgres)\b/i.test(s)) continue;
+        if (!/\b(using|with\s+check)\s*\(/i.test(s)) continue;
+        if (/auth\.(uid|jwt)\s*\(|auth\.role\s*\(\)\s*=\s*'service_role'|owner(_id)?\s*=|foldername|current_setting|exists\s*\(/i.test(s)) continue;
+        const forWhat = /\bfor\s+(select|insert|update|delete|all)\b/i.exec(s)?.[1] ?? 'all';
+        out.push(hit(t, m.index, `policy on storage.objects for ${forWhat.toLowerCase()} checks no user: ${cut(s, 90)}`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-B05/firebase-rules', rule: 'FR-B05', kinds: ['firebase'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/service\s+firebase\.storage/.test(t)) return out;
+      for (const m of t.matchAll(/allow\s+[a-z, ]+:\s*if\s+([^;]+);/g)) {
+        const cond = m[1].trim();
+        if (/^request\.auth\s*!=\s*null$/.test(cond)) out.push(hit(t, m.index, m[0]));
+      }
+      return out;
+    },
+  },
+
+  // FR-C01: bucket CORS that lets any origin write.
+  {
+    id: 'FR-C01/terraform', rule: 'FR-C01', kinds: ['terraform'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/cors_rule\s*\{/g)) {
+        const body = balanced(t, m.index + m[0].length - 1);
+        if (/allowed_origins\s*=\s*\[[^\]]*"\*"/.test(body) && /allowed_methods\s*=\s*\[[^\]]*"(PUT|POST|DELETE)"/.test(body)) out.push(hit(t, m.index, 'cors_rule allowed_origins ["*"] with a write method'));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-C01/json-yaml', rule: 'FR-C01', kinds: ['json', 'yaml'],
+    run(file) {
+      const t = prep(file); const out = [];
+      const writes = (methods) => methods.some((m) => /^(PUT|POST|DELETE)$/i.test(String(m)));
+      const any = (origins) => origins.some((o) => String(o).trim() === '*');
+      if (file.kind === 'json') {
+        let data; try { data = JSON.parse(t); } catch { return out; }
+        let cursor = 0;
+        const visit = (v) => {
+          if (Array.isArray(v)) return v.forEach(visit);
+          if (!v || typeof v !== 'object') return;
+          if (Array.isArray(v.AllowedOrigins)) {
+            const at = t.indexOf('"AllowedOrigins"', cursor);
+            cursor = at + 1;
+            if (Array.isArray(v.AllowedMethods) && any(v.AllowedOrigins) && writes(v.AllowedMethods)) out.push(hit(t, Math.max(at, 0), `AllowedOrigins ["*"] with ${v.AllowedMethods.join(', ')}`));
+          }
+          Object.values(v).forEach(visit);
+        };
+        visit(data);
+        return out;
+      }
+      // YAML: each rule runs from one AllowedOrigins (or list item) to the next.
+      const starts = [...t.matchAll(/^\s*-?\s*Allowed(Origins|Methods)\s*:/gm)].filter((m) => /Origins/.test(m[0])).map((m) => m.index);
+      starts.forEach((st, i) => {
+        const block = t.slice(Math.max(0, t.lastIndexOf('\n-', st)), starts[i + 1] ?? t.length);
+        const origins = /AllowedOrigins\s*:\s*(\[[^\]]*\]|(?:\n\s*-\s*[^\n]+)+)/.exec(block)?.[1] ?? '';
+        const methods = /AllowedMethods\s*:\s*(\[[^\]]*\]|(?:\n\s*-\s*[^\n]+)+)/.exec(block)?.[1] ?? '';
+        if (/(^|[\s\[,-])["']?\*["']?(\s|,|\]|$)/m.test(origins) && /\b(PUT|POST|DELETE)\b/.test(methods)) out.push(hit(t, st, 'AllowedOrigins * with a write method'));
+      });
+      return out;
+    },
+  },
+
+  // FR-C02: API CORS that reflects any origin with credentials.
+  {
+    id: 'FR-C02/cors-options', rule: 'FR-C02', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const { at, args } of calls(t, 'cors')) {
+        if (!/credentials\s*:\s*true/.test(args)) continue;
+        if (/origin\s*:\s*(true|['"]\*['"])/.test(args) || /origin\s*:\s*\(?\s*([A-Za-z_$]\w*)\s*\)?\s*=>\s*\1\b/.test(args)) out.push(hit(t, at, `cors(${cut(args, 80)})`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-C02/reflected-header', rule: 'FR-C02', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/Access-Control-Allow-Credentials['"]?\s*[,:]\s*['"]true['"]/i.test(t)) return out;
+      for (const m of t.matchAll(/['"]Access-Control-Allow-Origin['"]\s*[,:]\s*([^\n]+)/gi)) {
+        if (/(headers\.get\(\s*['"]origin['"]\s*\)|headers\.origin|headers\[\s*['"]origin['"]\s*\]|\bget\(\s*['"]origin['"]\s*\))/i.test(m[1])) {
+          const fileHasList = /allowed(Origins)?\s*\.(includes|has)\(|ALLOWED_ORIGINS/i.test(t);
+          if (!fileHasList) out.push(hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`));
+        }
+      }
+      return out;
+    },
+  },
+
+  // FR-L03: tokens and ids from guessable sources.
+  {
+    id: 'FR-L03/weak-random', rule: 'FR-L03', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      const lines = t.split('\n');
+      lines.forEach((l, i) => {
+        if (!/\b(token|share|link|slug|secret|access[_-]?key|invite|code)\w*\s*[:=]/i.test(l)) return;
+        if (/Math\.random\(\)|Date\.now\(\)\.toString\(\s*(16|32|36)\s*\)/.test(l)) out.push({ line: i + 1, evidence: cut(l) });
+      });
+      return out;
+    },
+  },
+
+  // FR-A04: the workspace taken from what the browser sends, in a file that handles files.
+  {
+    id: 'FR-A04/request-workspace', rule: 'FR-A04', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!handlesFiles(t)) return out;
+      if (/\b(isMember|membership|memberships|members\.find|assertMember|requireMember|hasAccess|checkAccess|authorize|can\(|ability|permission)/i.test(t)) return out;
+      const re = /(headers\.get\(\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\)|req\.headers\[\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\]|searchParams\.get\(\s*['"](workspace|org|organization|tenant|team)(_?id)?['"]\s*\)|req\.query\.(workspace|org|organization|tenant|team)(_?[iI]d)?\b|c\.req\.(header|query)\(\s*['"](x-)?(workspace|org|organization|tenant|team)[\w-]*['"]\s*\))/gi;
+      for (const m of t.matchAll(re)) out.push(hit(t, m.index, `${m[0]} with no membership check in this file`));
+      return out;
+    },
+  },
+
+  // FR-A05: a role granted by default.
+  {
+    id: 'FR-A05/role-fallback', rule: 'FR-A05', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      t.split('\n').forEach((l, i) => {
+        if (!/\b(role|permission|access(Level)?)\b/i.test(l)) return;
+        const m = /(\?\?|\|\|)\s*(['"`])(viewer|member|editor|admin|owner|write|read|reader|writer)\2/.exec(l);
+        if (m && /\b(role|permission|accessLevel)\s*[:=]/i.test(l)) out.push({ line: i + 1, evidence: cut(l) });
+      });
+      return out;
+    },
+  },
+
+  // FR-U04: content type taken from the client for an upload or a signed download.
+  {
+    id: 'FR-U04/client-type', rule: 'FR-U04', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/PutObjectCommand|createPresignedPost|GetObjectCommand|\.upload\(|\.put\(/.test(t)) return out;
+      if (/\b(ALLOWED_TYPES|allowedTypes|allowedMimeTypes|ALLOWED_MIME|acceptedTypes)\b|\.includes\(\s*\w*[tT]ype\s*\)/.test(t)) return out;
+      const fromBody = new Set();
+      for (const m of t.matchAll(/(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?(?:req\.body|request\.json\(\)|req\.json\(\)|c\.req\.json\(\)|body)(?![\w$])/g)) {
+        for (const name of m[1].split(',').map((s) => s.split(':').pop().trim())) if (/type/i.test(name)) fromBody.add(name);
+      }
+      for (const m of t.matchAll(/\b(ContentType|ResponseContentType|contentType)\s*:\s*([^,}\n]+)/g)) {
+        const v = m[2].trim();
+        if (REQUEST.test(v) || fromBody.has(v)) out.push(hit(t, m.index, `${m[1]}: ${v} comes from the request`));
+      }
+      return out;
+    },
+  },
+
+  // FR-T01: a route streams stored files back with a stored or client type and never as attachment.
+  {
+    id: 'FR-T01/inline-serve', rule: 'FR-T01', kinds: ['js'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/GetObjectCommand|\.download\(|createReadStream|readFile\(|\.get\(\s*\w+\s*\)\.(arrayBuffer|stream)/.test(t)) return out;
+      if (/attachment|nosniff/i.test(t)) return out;
+      for (const m of t.matchAll(/['"]Content-Type['"]\s*[,:]\s*([^)\n,}]+)/gi)) {
+        const v = m[1].trim();
+        if (/^['"`]/.test(v)) continue; // a fixed literal type
+        // Only a header on a response to the browser; a header on a request to the bucket is not served.
+        const before = t.slice(Math.max(0, m.index - 300), m.index);
+        if (!/(new\s+(Next)?Response\s*\(|\.setHeader\s*\(|\.writeHead\s*\(|\bres\.(set|header|type)\s*\(|\bc\.header\s*\(|\breply\.(header|type)\s*\(|\b(res|response)\.headers\.set\s*\()/.test(before)) continue;
+        if (/\bfetch\s*\(|method\s*:\s*['"](PUT|POST)['"]/.test(before.slice(-150))) continue;
+        out.push(hit(t, m.index, `Content-Type: ${v} with no Content-Disposition: attachment in this file`));
+      }
+      return out;
+    },
+  },
+];
+
+function handlesFiles(t) {
+  return /(GetObjectCommand|PutObjectCommand|DeleteObjectCommand|getSignedUrl|createPresignedPost|\.storage\.from\(|@vercel\/blob|uploadthing|\.bucket\(|createReadStream|formData\(\)|multer|busboy|formidable)/.test(t);
+}
+
+function splitTop(args) {
+  const parts = []; let depth = 0; let q = null; let cur = '';
+  for (const c of args) {
+    if (q) { cur += c; if (c === q) q = null; continue; }
+    if (c === '"' || c === "'" || c === '`') { q = c; cur += c; continue; }
+    if ('([{'.includes(c)) depth++;
+    if (')]}'.includes(c)) depth--;
+    if (c === ',' && depth === 0) { parts.push(cur); cur = ''; continue; }
+    cur += c;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts;
+}
