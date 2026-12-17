@@ -23,8 +23,24 @@ With the app running, `prove` checks it with two real sessions:
 It reads with A, then tries the same as B and with no session, naming A's workspace,
 listing, through revoked links and from a foreign origin. It sends only GET, HEAD and
 OPTIONS unless you allow writes, reaches only the app, and never prints a session or
-a file's content. The config format is in [docs/DESIGN.md](docs/DESIGN.md). The
-Agent Skill and the MCP server are being built. Rules
+a file's content. The config format is in [docs/DESIGN.md](docs/DESIGN.md).
+
+## In your coding agent
+
+The deterministic checks above see settings and patterns. Who can read or write whose
+files in route code, and whether share links expire and can be revoked, needs reading
+the code as a reviewer. The Agent Skill does that:
+
+    node src/cli.js skill install      # adds .claude/skills/file-review/SKILL.md
+
+Then ask your agent to "run the file-review skill". It reports each finding with file,
+line, what it depends on and a fix, tries to refute every finding before reporting it,
+and can write the `prove` config for the routes it found.
+
+As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the skill as
+the prompt `file-review`):
+
+    { "mcpServers": { "file-review": { "command": "node", "args": ["<path>/src/cli.js", "mcp"] } } } Rules
 are in [rules/](rules/).
 
 To silence a rule, add `filelayer-review.json` to the folder you scan, with a reason

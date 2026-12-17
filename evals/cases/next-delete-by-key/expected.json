@@ -1,0 +1,8 @@
+{
+  "kind": "multi-user",
+  "findings": [
+    { "rule": "FR-A02", "file": "app/api/files/[key]/route.ts", "lines": [10, 10], "why": "any signed-in user deletes any object by naming its key" },
+    { "rule": "FR-A03", "file": "app/api/files/list/route.ts", "lines": [6, 9], "why": "no session; the middleware matcher covers /dashboard only; lists any user's keys" }
+  ],
+  "mustNotReport": []
+}

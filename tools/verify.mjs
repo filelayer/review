@@ -7,6 +7,7 @@ const steps = [
   ['check:rule-docs', ['node', 'tools/gen-rule-docs.mjs', '--check']],
   ['check:no-network', ['node', 'tools/check-no-network.mjs']],
   ['check:neutral-fixes', ['node', 'tools/check-neutral-fixes.mjs']],
+  ['check:skill', ['node', 'tools/gen-skill.mjs', '--check']],
   ['check:mutation', ['node', 'tools/check-mutation.mjs']],
 ];
 let failed = 0;

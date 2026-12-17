@@ -7,6 +7,9 @@ import { renderRules, renderText } from './report.js';
 import { renderJson, renderSarif, renderMarkdown } from './format.js';
 import { scan, UsageError } from './scan/index.js';
 import { prove, loadConfig } from './prove/index.js';
+import { serve } from './mcp/server.js';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { ruleById } from './rules/registry.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -27,6 +30,10 @@ Usage:
   filelayer-review prove <config>    two real sessions against the running app
       same --format and --fail-on; --strict exits 3 when a check could not run.
       Sessions are read only from the environment variables the config names.
+  filelayer-review skill print       write the file-review Agent Skill to standard output
+  filelayer-review skill install     add it as .claude/skills/file-review/SKILL.md
+      --dir <folder>                      install somewhere else; --force replaces an existing file
+  filelayer-review mcp               run as an MCP server over stdio
   filelayer-review rules             list every rule
   filelayer-review explain <id>      what a rule detects, why it matters, how to fix it
   filelayer-review --version
@@ -37,7 +44,7 @@ configuration error; 3 with --strict, part of the folder could not be analysed.
 
 export async function main(argv, io = { out: process.stdout, err: process.stderr }) {
   const [cmd, ...rest] = argv;
-  if (cmd === undefined || cmd === 'scan' || (cmd.startsWith('-') && !['--help', '-h', '--version', '-v'].includes(cmd)) || (!['help', 'rules', 'explain', 'prove', '--help', '-h', '--version', '-v'].includes(cmd) && !cmd.startsWith('-'))) {
+  if (cmd === undefined || cmd === 'scan' || (cmd.startsWith('-') && !['--help', '-h', '--version', '-v'].includes(cmd)) || (!['help', 'rules', 'explain', 'prove', 'skill', 'mcp', '--help', '-h', '--version', '-v'].includes(cmd) && !cmd.startsWith('-'))) {
     return runScan(cmd === 'scan' ? rest : argv, io);
   }
   if (cmd === '--help' || cmd === '-h' || cmd === 'help') { io.out.write(HELP); return 0; }
@@ -50,6 +57,8 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
     return 0;
   }
   if (cmd === 'prove') return runProve(rest, io);
+  if (cmd === 'mcp') { await serve(); return 0; }
+  if (cmd === 'skill') return runSkill(rest, io);
   io.err.write(`unknown command: ${cmd}\n\n${HELP}`);
   return 2;
 }
@@ -73,6 +82,25 @@ function parseCommon(args, opt) {
 }
 const RENDER = () => ({ text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown });
 const failing = (report, failOn) => failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[failOn]);
+
+function runSkill(args, io) {
+  const skill = readFileSync(new URL('../skills/file-review/SKILL.md', import.meta.url), 'utf8');
+  const [sub, ...rest] = args;
+  if (sub === 'print') { io.out.write(skill); return 0; }
+  if (sub !== 'install') throw new UsageError('skill needs print or install');
+  let dir = '.claude/skills/file-review'; let force = false;
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--dir') { dir = rest[++i]; if (!dir) throw new UsageError('--dir needs a folder'); }
+    else if (rest[i] === '--force') force = true;
+    else throw new UsageError(`unknown option ${rest[i]}`);
+  }
+  const target = join(resolve(dir), 'SKILL.md');
+  if (existsSync(target) && !force) throw new UsageError(`${target} already exists; use --force to replace it`);
+  mkdirSync(resolve(dir), { recursive: true });
+  writeFileSync(target, skill);
+  io.out.write(`wrote ${target}\nAsk your coding agent to "review file security" or "run the file-review skill".\n`);
+  return 0;
+}
 
 async function runProve(args, io) {
   const opt = parseCommon(args, { format: 'text', failOn: 'high', strict: false, positional: [] });

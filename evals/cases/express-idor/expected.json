@@ -1,0 +1,7 @@
+{
+  "kind": "multi-user",
+  "findings": [
+    { "rule": "FR-A01", "file": "src/server.js", "lines": [15, 18], "why": "any signed-in user downloads any file by sequential id" }
+  ],
+  "mustNotReport": [ { "rule": "FR-A03", "file": "src/server.js", "why": "requireUser covers both routes" } ]
+}

@@ -1,0 +1,8 @@
+{
+  "kind": "multi-user",
+  "findings": [
+    { "rule": "FR-L01", "file": "src/shares.ts", "lines": [13, 17], "why": "openShare never checks an expiry; the table has none" },
+    { "rule": "FR-L02", "file": "src/shares.ts", "lines": [13, 17], "why": "no revoke path and no revoked flag" }
+  ],
+  "mustNotReport": [ { "rule": "FR-L03", "file": "src/shares.ts", "why": "randomBytes(24) is a cryptographic source" }, { "rule": "FR-A01", "file": "src/shares.ts", "why": "createShare checks the owner; openShare is a declared public surface limited to shared files by token" } ]
+}
