@@ -195,3 +195,30 @@ test('CLI storage: target only from its arguments, credentials only from REVIEW_
   assert.ok(!o.out.includes(MARKERS.secret) && !o.out.includes(MARKERS.session));
   await assert.rejects(main(['storage', '--provider', 's3', '--bucket', 'files', '--config', 'x.json'], io(ENV)), /unknown option/);
 });
+
+test('N128: a bucket or region that is not a valid name is refused before any request', async () => {
+  for (const bucket of ['evil.example/', 'x#', 'a@b', 'files:443', 'Files', 'ab', 'a..b', '192.168.1.1', '-files', 'files?x=1']) {
+    const fake = fakeStorage();
+    await assert.rejects(checkStorage({ provider: 's3', bucket, region: 'us-east-1', credentials: CREDS, fetch: fake.fetch }), TypeError, bucket);
+    assert.equal(fake.calls.length, 0, bucket);
+  }
+  const fake = fakeStorage();
+  await assert.rejects(checkStorage({ provider: 's3', bucket: 'files', region: 'us-east-1.evil.example/', credentials: CREDS, fetch: fake.fetch }), TypeError);
+  assert.equal(fake.calls.length, 0);
+});
+
+test('N129: the allow-list refuses look-alike origins for STS and s3-control', async () => {
+  const seen = [];
+  const fx = fakeStorage({ 'GET bucket?publicAccessBlock signed': { status: 404, body: '<Error><Code>NoSuchPublicAccessBlockConfiguration</Code></Error>' } });
+  await checkStorage({ provider: 's3', bucket: 'files', region: 'us-east-1', credentials: CREDS, fetch: async (u, i) => { seen.push(new URL(String(u)).origin); return fx.fetch(u, i); } });
+  assert.ok(seen.includes('https://sts.us-east-1.amazonaws.com') && seen.some((o) => /s3-control/.test(o)), seen.join(' '));
+  // The same allow-list, asked directly about origins it must refuse.
+  const { makeClient: net } = await import('../src/net/client.js');
+  const region = 'us-east-1';
+  const req = net({ allowedOrigins: [`https://s3.${region}.amazonaws.com`, `https://sts.${region}.amazonaws.com`, new RegExp(`^https://\\d{12}\\.s3-control\\.${region}\\.amazonaws\\.com$`)], fetchImpl: async () => new Response('') });
+  for (const bad of ['https://s3-control.evil.example', 'https://123456789012.s3-control.us-east-1.amazonaws.com.evil.example', 'https://sts.evil.example', 'https://123456789012.s3-control.us-east-2.amazonaws.com', 'https://evil.123456789012.s3-control.us-east-1.amazonaws.com']) await assert.rejects(req(bad + '/x'), /not the app under test/, bad);
+  // And the pattern checkStorage actually builds is that one: read it from the source.
+  const src = (await import('node:fs')).readFileSync(new URL('../src/storage/check.js', import.meta.url), 'utf8');
+  assert.ok(src.includes("new RegExp(`^https://\\\\d{12}\\\\.s3-control\\\\.${region}\\\\.amazonaws\\\\.com$`)"), 'the s3-control pattern in check.js changed');
+  assert.ok(src.includes("`https://sts.${region}.amazonaws.com`"), 'the STS origin in check.js changed');
+});

@@ -26,10 +26,15 @@ const R2_HOST = /\.r2\.cloudflarestorage\.com$/;
 const R2_DEV = /\.r2\.dev$/;
 const CF_API = 'https://api.cloudflare.com/client/v4';
 
+// S3 bucket naming rules. The bucket name becomes part of a host name, so anything else could send
+// signed requests to another host (review N128).
+export const BUCKET_NAME = /^(?!xn--)(?!.*\.\.)(?!\d{1,3}(\.\d{1,3}){3}$)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 function validate(o) {
   if (!o || typeof o !== 'object') throw new TypeError('checkStorage needs an options object');
   if (!['s3', 'r2', 's3-compatible'].includes(o.provider)) throw new TypeError('provider must be "s3", "r2" or "s3-compatible"');
   if (typeof o.bucket !== 'string' || !o.bucket) throw new TypeError('bucket is required');
+  if (!BUCKET_NAME.test(o.bucket)) throw new TypeError('bucket is not a valid bucket name (3 to 63 of a-z 0-9 . -, starting and ending with a letter or digit)');
+  if (o.region !== undefined && !/^[a-z0-9-]{1,32}$/.test(String(o.region))) throw new TypeError('region is not a valid region name');
   const c = o.credentials;
   if (!c || typeof c.accessKeyId !== 'string' || typeof c.secretAccessKey !== 'string' || !c.accessKeyId || !c.secretAccessKey)
     throw new TypeError('credentials.accessKeyId and credentials.secretAccessKey are required');
