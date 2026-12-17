@@ -13,6 +13,14 @@ const topPermissions = (t) => {
   const m = code(t).match(/^permissions:[^\n]*\n((?:[ \t]+[^\n]*\n?)*)/m);
   return m ? m[1].split('\n').map((l) => l.trim()).filter(Boolean) : null;
 };
+// Each job of a workflow, by name, as text (N159).
+const jobs = (t) => {
+  const c = code(t); const body = c.slice(c.search(/^jobs:\s*$/m)); const out = {};
+  for (const m of body.matchAll(/^  ([A-Za-z_][\w-]*):[ \t]*\n((?:    [^\n]*\n?|[ \t]*\n)*)/gm)) out[m[1]] = m[2];
+  return out;
+};
+// Keys at one indent, so a second permissions: or steps: further down is caught.
+const keysAt = (t, indent) => [...code(t).matchAll(new RegExp(`^ {${indent}}([A-Za-z_][\\w-]*):`, 'gm'))].map((m) => m[1]);
 // Each step as text, from its "- " to the next step at the same indent or less.
 const steps = (t) => {
   const lines = t.split('\n'); const out = [];
@@ -53,4 +61,57 @@ test('publish.yml: only on vX.Y.Z tags, refuses a tag that does not name the ver
   assert.ok(order.every((i) => i > 0) && order[0] < order[1] && order[1] < order[2], 'checks, then verify, then publish');
   const check = code(steps(t).find((s) => s.includes('Tag names the package version')) ?? '');
   assert.match(check, /\$TAG" != "v\$v"/); assert.match(check, /-dev/); assert.match(check, /merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
+});
+
+test('no failure is swallowed: every || ends in exit 1, no continue-on-error, no set +e (N160, verify || true)', () => {
+  const all = [...files.map((f) => [f, read(f)]), ['action.yml', readFileSync(new URL('../action.yml', import.meta.url), 'utf8')]];
+  for (const [name, t] of all) {
+    const c = code(t);
+    assert.ok(!/continue-on-error/.test(c), `${name}: continue-on-error`);
+    // action.yml turns errexit off around the scan to keep its exit code; its last step fails on it (N119 test).
+    if (name !== 'action.yml') assert.ok(!/set \+e\b/.test(c), `${name}: set +e`);
+    for (const m of c.matchAll(/\|\|(.*)$/gm)) assert.match(m[1], /^\s*\{[^}]*\bexit 1;?\s*\}\s*$/, `${name}: "||${m[1]}" does not stop the step`);
+  }
+  for (const f of files) for (const l of code(read(f)).split('\n')) if (/npm run verify/.test(l)) assert.match(l, /^\s*- run: npm run verify\s*$/, `${f}: verify is not run on its own: ${l.trim()}`);
+  const check = code(steps(read('publish.yml')).find((s) => s.includes('Tag names the package version')));
+  assert.match(check, /merge-base --is-ancestor "\$GITHUB_SHA" origin\/main \|\| \{[^}]*exit 1;?\s*\}/, 'the merge-base check does not stop the job');
+  assert.match(check, /if \[ "\$TAG" != "v\$v" \]; then [^\n]*exit 1; fi/, 'the version check does not stop the job');
+  assert.match(check, /\*-dev\*\) [^\n]*exit 1;;/, 'the -dev check does not stop the job');
+});
+
+test('no key is given twice: top level, and inside each job', () => {
+  for (const f of files) {
+    const t = read(f);
+    const top = keysAt(t, 0); assert.deepEqual(top, [...new Set(top)], `${f}: a top-level key appears twice`);
+    for (const [name, body] of Object.entries(jobs(t))) {
+      const k = [...body.matchAll(/^    ([A-Za-z_][\w-]*):/gm)].map((m) => m[1]);
+      assert.deepEqual(k, [...new Set(k)], `${f}: job ${name} has a key twice`);
+    }
+  }
+});
+
+test('publish.yml: verify runs in a job without id-token; the publish job needs it and runs only npm publish (N159)', () => {
+  const j = jobs(read('publish.yml'));
+  const pub = Object.entries(j).filter(([, b]) => /npm publish/.test(b));
+  const ver = Object.entries(j).filter(([, b]) => /npm run verify/.test(b));
+  assert.equal(pub.length, 1, 'exactly one job publishes'); assert.equal(ver.length, 1, 'exactly one job verifies');
+  const [[pubName, pubBody]] = pub; const [[verName, verBody]] = ver;
+  assert.notEqual(pubName, verName, 'verify and publish are the same job');
+  assert.ok(!/id-token/.test(verBody), `${verName} can mint an OIDC token`);
+  assert.ok(verBody.includes('Tag names the package version'), 'the tag checks are not in the verify job');
+  assert.match(pubBody, new RegExp(`^    needs: (${verName}|\\[\\s*${verName}\\s*\\])\\s*$`, 'm'), `${pubName} does not need ${verName}`);
+  assert.ok(!/^    if:/m.test(pubBody), `${pubName} has an if: that could run it after a failed verify`);
+  for (const [name, body] of Object.entries(j)) if (name !== pubName) assert.ok(!/id-token/.test(body), `${name} has id-token`);
+  assert.ok(!/id-token/.test(code(read('publish.yml')).split(/^jobs:/m)[0]), 'id-token at the top level');
+  const runs = [...pubBody.matchAll(/run: ?\|?(.*)$/gm)].map((m) => m[1].trim());
+  assert.deepEqual(runs, ['npm publish --provenance --access public'], `${pubName} runs more than npm publish`);
+  const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts ?? {};
+  for (const s of ['prepublish', 'prepublishOnly', 'prepack', 'prepare', 'postpack', 'publish', 'postpublish']) assert.ok(!(s in scripts), `package.json script ${s} would run with id-token`);
+});
+
+test('the v0 tag the README names does not trigger a publish; v0.1.0 does', () => {
+  assert.match(readFileSync(new URL('../README.md', import.meta.url), 'utf8'), /uses: filelayer\/review@v0\b/, 'the README no longer names v0: update this test');
+  const glob = read('publish.yml').match(/tags: \['([^']+)'\]/)[1];
+  const re = new RegExp(`^${glob.replace(/[.]/g, '\\.').replace(/\*/g, '[^/]*')}$`);
+  assert.ok(!re.test('v0'), 'v0 would publish'); assert.ok(re.test('v0.1.0'));
 });

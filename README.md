@@ -7,18 +7,21 @@ It looks at who can read or write whose files, buckets, signed and public URLs,
 link expiry and revocation, CORS, and content types served inline. With the app
 running, it proves cross-workspace reads with two real sessions.
 
-**Status: not released.** The code scan works from a checkout:
+**Status: not released yet.** The commands below are the ones to run once
+`@filelayer/review` is on npm. Until then, from a checkout of this repository, write
+`node src/cli.js` where they say `npx @filelayer/review`. It needs Node 22 or later.
 
-    node src/cli.js [dir] [--format text|json|sarif|markdown] [--fail-on high|medium|low|none]
+    npx @filelayer/review [dir] [--format text|json|sarif|markdown] [--fail-on high|medium|low|none]
 
 It reads JavaScript and TypeScript, Terraform, CloudFormation and JSON policy and
 CORS files, Supabase SQL migrations and Firebase storage rules. Other languages are
 listed as not analysed. Findings read from code are marked suspected and say what
-they depend on; confirmed means a literal setting says so. 
+they depend on; confirmed means a literal setting says so.
+
 With the app running, `prove` checks it with two real sessions:
 
     REVIEW_SESSION_A='Cookie: sid=...' REVIEW_SESSION_B='Cookie: sid=...' \
-      node src/cli.js prove review.prove.json
+      npx @filelayer/review prove review.prove.json
 
 It reads with A, then tries the same as B and with no session, naming A's workspace,
 listing, through revoked links and from a foreign origin. It sends only GET, HEAD and
@@ -29,7 +32,7 @@ or `REVIEW_PROVE_ORIGINS`: a config file never decides where your sessions go. T
 
 ## Signed URLs
 
-    node src/cli.js url -
+    npx @filelayer/review url -
 
 Paste one URL per line, then Ctrl-D. It reads them offline, removes signatures and
 session tokens before parsing, and never prints a URL back. It reports how long each
@@ -39,7 +42,7 @@ whether an upload URL bounds its size.
 ## Your bucket
 
     REVIEW_AWS_ACCESS_KEY_ID=... REVIEW_AWS_SECRET_ACCESS_KEY=... \
-      node src/cli.js storage --provider s3 --bucket my-uploads --region eu-west-1
+      npx @filelayer/review storage --provider s3 --bucket my-uploads --region eu-west-1
 
 Read-only, with your own credentials: bucket policy, public access blocking, ACLs,
 anonymous listing and reads, CORS, lifecycle and versioning, and for Cloudflare R2
@@ -56,7 +59,8 @@ credentials have proved they reach the bucket. Credentials are read only from
 
 It scans the repository, writes a summary in the job, and uploads the SARIF report to
 code scanning (needs `permissions: security-events: write`; `upload-sarif: false` to
-skip the upload).
+skip the upload). `v0` moves to each 0.x release; to pin one exactly, name its full
+commit sha instead.
 
 ## In your coding agent
 
@@ -64,7 +68,7 @@ The deterministic checks above see settings and patterns. Who can read or write 
 files in route code, and whether share links expire and can be revoked, needs reading
 the code as a reviewer. The Agent Skill does that:
 
-    node src/cli.js skill install      # adds .claude/skills/file-review/SKILL.md
+    npx @filelayer/review skill install      # adds .claude/skills/file-review/SKILL.md
 
 Then ask your agent to "run the file-review skill". It reports each finding with file,
 line, what it depends on and a fix, tries to refute every finding before reporting it,
@@ -73,8 +77,9 @@ and can write the `prove` config for the routes it found.
 As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the skill as
 the prompt `file-review`):
 
-    { "mcpServers": { "file-review": { "command": "node", "args": ["<path>/src/cli.js", "mcp"] } } } Rules
-are in [rules/](rules/).
+    { "mcpServers": { "file-review": { "command": "npx", "args": ["-y", "@filelayer/review", "mcp"] } } }
+
+Each rule has a page in [rules/](rules/).
 
 To silence a rule, add `filelayer-review.json` to the folder you scan, with a reason
 for each entry:

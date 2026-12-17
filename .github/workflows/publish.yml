@@ -1,6 +1,9 @@
 # Publishes @filelayer/review to npm with trusted publishing (OIDC): no npm token exists. It runs
-# only on a tag vX.Y.Z that names the version in package.json and points at a commit on main,
-# after the full verify. A maintainer pushes the tag only after "ok publish" for that version.
+# only on a tag vX.Y.Z that names the version in package.json and points at a commit on main.
+# The checks and the full verify run in a job that cannot mint an OIDC token; only the publish job,
+# which runs nothing but npm publish, has id-token: write, and it starts only if verify passed.
+# A maintainer pushes the tag only after "ok publish" for that version. The moving major tag v0
+# (the one the README tells users to name) does not match v*.*.* and publishes nothing.
 name: Publish
 on:
   push:
@@ -8,11 +11,8 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  verify:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,7 +21,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
       - name: Tag names the package version and points at main
         env:
           TAG: ${{ github.ref_name }}
@@ -31,4 +30,18 @@ jobs:
           case "$v" in *-dev*) echo "refusing to publish a -dev version"; exit 1;; esac
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag is not on main"; exit 1; }
       - run: npm run verify
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
       - run: npm publish --provenance --access public
