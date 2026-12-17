@@ -1,0 +1,48 @@
+name: File security review
+description: Review how your app handles its users' files (buckets, signed URLs, CORS, share tokens, content types) and report findings in code scanning. Free, Apache-2.0, by Filelayer.
+author: Filelayer
+branding:
+  icon: shield
+  color: gray-dark
+inputs:
+  path:
+    description: Folder to scan, relative to the repository root.
+    default: .
+  fail-on:
+    description: Fail the step on a finding at or above this severity (high, medium, low, none).
+    default: high
+  upload-sarif:
+    description: Upload the SARIF report to this repository's code scanning (needs permissions security-events write). Set to false to keep the report in the job only.
+    default: 'true'
+outputs:
+  sarif:
+    description: Path of the SARIF report.
+    value: ${{ steps.scan.outputs.sarif }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        REVIEW_PATH: ${{ inputs.path }}
+        REVIEW_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        out="$RUNNER_TEMP/filelayer-review.sarif"
+        set +e
+        node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format sarif --fail-on "$REVIEW_FAIL_ON" > "$out"
+        code=$?
+        set -e
+        node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format markdown --fail-on none >> "$GITHUB_STEP_SUMMARY"
+        echo "sarif=$out" >> "$GITHUB_OUTPUT"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+    - if: ${{ inputs.upload-sarif == 'true' && always() }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif }}
+        category: filelayer-review
+    - shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.code }}
+      run: |
+        if [ "$CODE" = "1" ]; then echo "File security review: findings at or above the fail-on level (see the job summary)."; exit 1; fi
+        if [ "$CODE" != "0" ]; then echo "File security review could not run (exit $CODE)."; exit "$CODE"; fi

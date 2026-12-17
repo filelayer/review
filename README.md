@@ -27,6 +27,25 @@ a file's content. Session variables must start with `REVIEW_SESSION_`, and the
 app must run on this machine unless you name its origin yourself with `--allow-origin`
 or `REVIEW_PROVE_ORIGINS`: a config file never decides where your sessions go. The config format is in [docs/DESIGN.md](docs/DESIGN.md).
 
+## Signed URLs
+
+    node src/cli.js url -
+
+Paste one URL per line, then Ctrl-D. It reads them offline, removes signatures and
+session tokens before parsing, and never prints a URL back. It reports how long each
+lives, whether a long-term key signed it, whether it renders inline in a browser and
+whether an upload URL bounds its size.
+
+## In GitHub
+
+    - uses: filelayer/review@v0
+      with:
+        fail-on: high        # high, medium, low or none
+
+It scans the repository, writes a summary in the job, and uploads the SARIF report to
+code scanning (needs `permissions: security-events: write`; `upload-sarif: false` to
+skip the upload).
+
 ## In your coding agent
 
 The deterministic checks above see settings and patterns. Who can read or write whose
@@ -51,6 +70,7 @@ for each entry:
     { "ignore": [ { "rule": "FR-B03", "path": "public/", "reason": "marketing assets", "until": "2027-06-30" } ] }
 
 It sends nothing anywhere: no telemetry, no network calls except to the app you
-point it at, and it reads only the folder you give it.
+point it at, and it reads only the folder you give it. What it does not do is in
+[LIMITATIONS.md](LIMITATIONS.md).
 
 Made by Filelayer (https://filelayer.dev). Free and open source, Apache-2.0.

@@ -3,7 +3,7 @@
 - Category: Content types served inline
 - Severity: high
 - Can claim: suspected (read from code; the finding says what it depends on)
-- Raised by: static, skill, prove
+- Raised by: static, skill, prove, url
 
 ## Why it matters
 

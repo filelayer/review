@@ -8,7 +8,8 @@
 //   title      one line, what is wrong
 //   severity   high | medium | low
 //   detector   which form can raise it: static (the CLI reading files), skill (a coding agent
-//              following the skill), prove (two real sessions against the running app)
+//              following the skill), prove (two real sessions against the running app),
+//              url (a signed URL the user pastes; read offline, signature removed first)
 //   claims     confirmed: raised only on a literal setting or an observed answer from the app
 //              suspected: inferred from code; the finding says what it depends on
 //   why, falsePositives, fix: plain text. A fix is always something the project can do with
@@ -95,7 +96,7 @@ export const RULES = [
 
   // Signed and public URLs.
   {
-    id: 'FR-U01', category: 'url', severity: 'medium', detector: ['static', 'prove'], claims: 'confirmed',
+    id: 'FR-U01', category: 'url', severity: 'medium', detector: ['static', 'prove', 'url'], claims: 'confirmed',
     title: 'A signed download URL lives longer than one hour',
     why: 'Anyone who gets the URL (a forwarded email, a log, browser history) can read the file until it expires, and a signed URL cannot be taken back before that.',
     falsePositives: 'The files are public by design, or the long lifetime is a deliberate, documented choice for a known client.',
@@ -109,7 +110,7 @@ export const RULES = [
     fix: 'Return a short-lived signed URL, or stream the file through the app after an access check.',
   },
   {
-    id: 'FR-U03', category: 'url', severity: 'medium', detector: ['static'], claims: 'confirmed',
+    id: 'FR-U03', category: 'url', severity: 'medium', detector: ['static', 'url'], claims: 'confirmed',
     title: 'A presigned upload does not limit the size of what is uploaded',
     why: 'Whoever holds the URL can upload a file of any size into your bucket, at your cost.',
     falsePositives: 'The size is limited elsewhere before the object is accepted (a check on completion that deletes oversized objects).',
@@ -121,6 +122,20 @@ export const RULES = [
     why: 'A user can store or serve HTML, SVG or script under your domain and have it run in another user\'s browser.',
     falsePositives: 'The type is checked against an allow-list on the server before it is used, and risky types are served as attachments.',
     fix: 'Check the type on the server against an allow-list, and serve anything that can run in a browser as an attachment.',
+  },
+  {
+    id: 'FR-U05', category: 'url', severity: 'medium', detector: ['url'], claims: 'confirmed',
+    title: 'A signed URL was signed with a long-term access key',
+    why: 'A signed URL cannot be revoked on its own. Taking it back means disabling the key, and with it every other URL signed with that key.',
+    falsePositives: 'None for the key type: it is read from the URL. Whether that matters depends on how many URLs the key signs.',
+    fix: 'Sign URLs with temporary credentials from a role (for example AWS STS), so one key does not stand behind every URL you have issued.',
+  },
+  {
+    id: 'FR-U06', category: 'url', severity: 'low', detector: ['url'], claims: 'confirmed',
+    title: 'A signed URL uses the legacy Signature Version 2',
+    why: 'Signature Version 2 is deprecated for S3 and records only an absolute expiry, so the lifetime it was given cannot be read back.',
+    falsePositives: 'None: the version is read from the URL.',
+    fix: 'Sign with Signature Version 4.',
   },
 
   // Share links.
@@ -164,7 +179,7 @@ export const RULES = [
 
   // Content types served inline.
   {
-    id: 'FR-T01', category: 'type', severity: 'high', detector: ['static', 'skill', 'prove'], claims: 'suspected',
+    id: 'FR-T01', category: 'type', severity: 'high', detector: ['static', 'skill', 'prove', 'url'], claims: 'suspected',
     title: 'User files are served inline from the app\'s own origin with a type that can run in the browser',
     why: 'An uploaded HTML or SVG file opened from your domain runs with your users\' cookies and session.',
     falsePositives: 'Risky types are refused at upload, or served as attachments, or from a separate domain.',

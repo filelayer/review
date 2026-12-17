@@ -8,6 +8,7 @@ import { renderJson, renderSarif, renderMarkdown } from './format.js';
 import { scan, UsageError } from './scan/index.js';
 import { prove, loadConfig } from './prove/index.js';
 import { serve } from './mcp/server.js';
+import { analyzeUrls } from './url/analyze.js';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ruleById } from './rules/registry.js';
@@ -32,6 +33,9 @@ Usage:
       Sessions are read only from REVIEW_SESSION_* environment variables.
       The app must run on this machine, or be named by you outside the config:
       --allow-origin https://staging.example.com or REVIEW_PROVE_ORIGINS=...
+  filelayer-review url -             read signed URLs from standard input, one per line (Ctrl-D to end)
+      Offline. Signatures and session tokens are removed before parsing, and no URL is printed.
+      Paste an expired URL if you can: it says the same things and grants nothing.
   filelayer-review skill print       write the file-review Agent Skill to standard output
   filelayer-review skill install     add it as .claude/skills/file-review/SKILL.md
       --dir <folder>                      install somewhere else; --force replaces an existing file
@@ -46,7 +50,7 @@ configuration error; 3 with --strict, part of the folder could not be analysed.
 
 export async function main(argv, io = { out: process.stdout, err: process.stderr }) {
   const [cmd, ...rest] = argv;
-  if (cmd === undefined || cmd === 'scan' || (cmd.startsWith('-') && !['--help', '-h', '--version', '-v'].includes(cmd)) || (!['help', 'rules', 'explain', 'prove', 'skill', 'mcp', '--help', '-h', '--version', '-v'].includes(cmd) && !cmd.startsWith('-'))) {
+  if (cmd === undefined || cmd === 'scan' || (cmd.startsWith('-') && !['--help', '-h', '--version', '-v'].includes(cmd)) || (!['help', 'rules', 'explain', 'prove', 'skill', 'mcp', 'url', '--help', '-h', '--version', '-v'].includes(cmd) && !cmd.startsWith('-'))) {
     return runScan(cmd === 'scan' ? rest : argv, io);
   }
   if (cmd === '--help' || cmd === '-h' || cmd === 'help') { io.out.write(HELP); return 0; }
@@ -60,6 +64,7 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
   }
   if (cmd === 'prove') return runProve(rest, io);
   if (cmd === 'mcp') { await serve(); return 0; }
+  if (cmd === 'url') return runUrl(rest, io);
   if (cmd === 'skill') return runSkill(rest, io);
   io.err.write(`unknown command: ${cmd}\n\n${HELP}`);
   return 2;
@@ -76,7 +81,7 @@ function parseCommon(args, opt) {
     else if (a === '--only' && 'only' in opt) opt.only = val().split(',').map((s) => s.trim().toUpperCase());
     else if (a === '--config' && 'config' in opt) opt.config = val();
     else if (a === '--allow-origin' && 'allowOrigins' in opt) opt.allowOrigins.push(val());
-    else if (a.startsWith('-')) throw new UsageError(`unknown option ${a}`);
+    else if (a.startsWith('-') && a !== '-') throw new UsageError(`unknown option ${a}`);
     else opt.positional.push(a);
   }
   if (!['text', 'json', 'sarif', 'markdown'].includes(opt.format)) throw new UsageError(`--format must be text, json, sarif or markdown`);
@@ -85,6 +90,19 @@ function parseCommon(args, opt) {
 }
 const RENDER = () => ({ text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown });
 const failing = (report, failOn) => failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[failOn]);
+
+async function runUrl(args, io) {
+  const opt = parseCommon(args, { format: 'text', failOn: 'high', strict: false, positional: [] });
+  if (opt.positional.length !== 1 || opt.positional[0] !== '-') throw new UsageError('url reads from standard input only, so a live URL stays out of your shell history: filelayer-review url -');
+  let input = '';
+  const stdin = io.stdin ?? process.stdin;
+  for await (const chunk of stdin) input += chunk;
+  const report = analyzeUrls(input.split(/\r?\n/));
+  io.out.write(RENDER()[opt.format](report));
+  if (failing(report, opt.failOn)) return 1;
+  if (opt.strict && report.notChecked.length) return 3;
+  return 0;
+}
 
 function runSkill(args, io) {
   const skill = readFileSync(new URL('../skills/file-review/SKILL.md', import.meta.url), 'utf8');

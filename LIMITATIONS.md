@@ -1,0 +1,54 @@
+# Limitations
+
+What this reviewer does not do, and what was given up for what. Each entry says what you lose and
+how to cover it. If an entry is removed, it is because the limitation is gone.
+
+## What it is
+
+- **It does not prove an app is safe.** It reports what it found in what it read or asked. A clean
+  result means only that nothing it checks was found.
+- **Static findings are suspected.** They are read from code and say what they depend on. Only a
+  literal setting, a pasted URL or an answer from the running app is confirmed.
+
+## Coverage given up for fewer false findings
+
+- **Vercel Blob `access: 'public'` is not flagged by `scan`.** Older versions required it, so the
+  pattern alone would flag almost every project. The skill judges it in context (FR-U02).
+- **A public bucket policy with a `Condition` is not flagged by `scan`.** Many conditions do limit
+  access (a VPC, an IP range) and cannot be judged without the environment. Review them by hand.
+- **FR-A04 stays silent in a file that mentions a membership or permission check anywhere.** A
+  workspace taken from the request in one route is missed when another route in the same file
+  checks membership. The skill reads route by route.
+- **FR-T01 from `scan` stays silent in a file that mentions `attachment` or `nosniff` anywhere.**
+  `prove` confirms what the browser actually receives.
+- **Detectors are lexical.** They do not follow variables or calls across files, and they never load
+  the project's own parser or code. That keeps the reviewer from running code it reviews and lets it
+  run with no install, at the cost of missing indirect cases.
+- **Only these are read by `scan`:** JavaScript and TypeScript, Terraform, CloudFormation and JSON
+  policy and CORS files, Supabase SQL migrations and Firebase storage rules. Other languages are
+  listed as not analysed.
+
+## Privacy kept, coverage given up
+
+- **Secret files are never opened**, including `.env*`, `*.tfvars` and `*.tfstate`. A bucket made
+  public only in those files is not seen.
+- **`prove` sends only GET, HEAD and OPTIONS by default.** Cross-user writes and deletes are checked
+  only with `"allowWrites": true`, on files you created for the test.
+- **`prove` reaches only this machine unless you name another origin yourself** (`--allow-origin`
+  or `REVIEW_PROVE_ORIGINS`), and reads sessions only from `REVIEW_SESSION_*` variables. A config
+  file, which may come from the repository being reviewed, can never decide where sessions go. This
+  costs one extra step to test a staging server.
+- **The skill runs inside your coding agent.** The CLI, the MCP server and the Action send nothing
+  anywhere, but the skill reads your code in the agent's context, and what your agent does with
+  that context is up to the agent and its provider.
+
+## Forms
+
+- **`prove` findings do not appear in SARIF.** SARIF needs a file and line, and a runtime finding
+  has none. They appear in text, JSON and Markdown.
+- **The GitHub Action uploads the SARIF report to your repository's code scanning by default.** That
+  upload is GitHub's, from your workflow; set `upload-sarif: false` to keep the report in the job.
+  The Action runs its own copy of the CLI and downloads nothing else.
+- **`url` reads S3 Signature Version 4 and 2, Cloudflare R2 and Supabase Storage URLs.** Google
+  Cloud Storage and Azure URLs are recognised and listed as not analysed.
+- **What revokes a Cloudflare R2 presigned URL is not tested.**

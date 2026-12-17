@@ -1,0 +1,16 @@
+# Changelog
+
+@filelayer/review is a free reviewer of user-file security for any app and any stack: who can
+read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
+content types served inline. Made by Filelayer, Apache-2.0.
+
+## Unreleased
+
+- `scan`: 25 static detectors over JavaScript and TypeScript, Terraform, CloudFormation, JSON
+  policies and CORS, Supabase SQL and Firebase storage rules. Text, JSON, SARIF and Markdown.
+  Silencing with a required reason.
+- `prove`: two real sessions against the running app. Read-only by default; sessions only from
+  `REVIEW_SESSION_*` variables; only this machine or an origin you name.
+- `url -`: signed URLs pasted on standard input, read offline with signatures removed first.
+- Agent Skill `file-review` (`skill install`, `skill print`) and an MCP server over stdio (`mcp`).
+- GitHub Action (`action.yml`): scan, upload SARIF to code scanning, summary in the job.

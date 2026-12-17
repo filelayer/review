@@ -3,7 +3,7 @@
 - Category: Signed and public URLs
 - Severity: medium
 - Can claim: confirmed (a literal setting or an observed answer from the app)
-- Raised by: static
+- Raised by: static, url
 
 ## Why it matters
 
