@@ -8,7 +8,7 @@
   "repository": { "type": "git", "url": "git+https://github.com/filelayer/review.git" },
   "engines": { "node": ">=22" },
   "bin": { "filelayer-review": "src/cli.js" },
-  "files": ["LICENSE", "README.md", "rules/", "schema/", "skills/", "src/"],
+  "files": ["LICENSE", "README.md", "LIMITATIONS.md", "CHANGELOG.md", "rules/", "schema/", "skills/", "src/"],
   "scripts": {
     "test": "node --test 'test/*.test.js'",
     "gen": "node tools/gen-rule-docs.mjs",

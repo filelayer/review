@@ -3,7 +3,7 @@
 - Category: Buckets and storage configuration
 - Severity: high
 - Can claim: confirmed (a literal setting or an observed answer from the app)
-- Raised by: static
+- Raised by: static, storage
 
 ## Why it matters
 

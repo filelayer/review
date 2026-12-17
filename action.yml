@@ -36,7 +36,7 @@ runs:
         echo "sarif=$out" >> "$GITHUB_OUTPUT"
         echo "code=$code" >> "$GITHUB_OUTPUT"
     - if: ${{ inputs.upload-sarif == 'true' && always() }}
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@1ae25a2e63a270ed588caaa7e9f2d4e9e29179c2 # v4
       with:
         sarif_file: ${{ steps.scan.outputs.sarif }}
         category: filelayer-review

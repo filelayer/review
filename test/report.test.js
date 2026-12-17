@@ -11,7 +11,7 @@ test('every rule has the fields the forms rely on, and ids are unique', () => {
     for (const k of ['title', 'why', 'falsePositives', 'fix']) assert.ok(r[k] && r[k].length > 10, `${r.id}.${k}`);
     assert.ok(['high', 'medium', 'low'].includes(r.severity));
     assert.ok(['confirmed', 'suspected'].includes(r.claims));
-    assert.ok(r.detector.length && r.detector.every((d) => ['static', 'skill', 'prove', 'url'].includes(d)));
+    assert.ok(r.detector.length && r.detector.every((d) => ['static', 'skill', 'prove', 'url', 'storage'].includes(d)));
   }
 });
 

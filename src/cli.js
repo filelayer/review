@@ -9,6 +9,7 @@ import { scan, UsageError } from './scan/index.js';
 import { prove, loadConfig } from './prove/index.js';
 import { serve } from './mcp/server.js';
 import { analyzeUrls } from './url/analyze.js';
+import { storage } from './storage/index.js';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ruleById } from './rules/registry.js';
@@ -36,6 +37,15 @@ Usage:
   filelayer-review url -             read signed URLs from standard input, one per line (Ctrl-D to end)
       Offline. Signatures and session tokens are removed before parsing, and no URL is printed.
       Paste an expired URL if you can: it says the same things and grants nothing.
+  filelayer-review storage --provider s3|r2|s3-compatible --bucket <name> [options]
+      Read-only checks of your own bucket: policy, public access blocking, ACLs, anonymous
+      listing and reads, CORS, lifecycle and versioning. GET, HEAD and OPTIONS only, and only
+      to the endpoint, bucket and public URL you name here.
+      --region <r>  --endpoint <url> (r2, s3-compatible)  --public-url <url>  --probe-key <key>
+      --cors-origin <your app's origin>
+      Credentials only from REVIEW_AWS_ACCESS_KEY_ID, REVIEW_AWS_SECRET_ACCESS_KEY and
+      REVIEW_AWS_SESSION_TOKEN; for R2 settings, REVIEW_CLOUDFLARE_ACCOUNT_ID and
+      REVIEW_CLOUDFLARE_API_TOKEN. No other variable is read.
   filelayer-review skill print       write the file-review Agent Skill to standard output
   filelayer-review skill install     add it as .claude/skills/file-review/SKILL.md
       --dir <folder>                      install somewhere else; --force replaces an existing file
@@ -50,7 +60,7 @@ configuration error; 3 with --strict, part of the folder could not be analysed.
 
 export async function main(argv, io = { out: process.stdout, err: process.stderr }) {
   const [cmd, ...rest] = argv;
-  if (cmd === undefined || cmd === 'scan' || (cmd.startsWith('-') && !['--help', '-h', '--version', '-v'].includes(cmd)) || (!['help', 'rules', 'explain', 'prove', 'skill', 'mcp', 'url', '--help', '-h', '--version', '-v'].includes(cmd) && !cmd.startsWith('-'))) {
+  if (cmd === undefined || cmd === 'scan' || (cmd.startsWith('-') && !['--help', '-h', '--version', '-v'].includes(cmd)) || (!['help', 'rules', 'explain', 'prove', 'skill', 'mcp', 'url', 'storage', '--help', '-h', '--version', '-v'].includes(cmd) && !cmd.startsWith('-'))) {
     return runScan(cmd === 'scan' ? rest : argv, io);
   }
   if (cmd === '--help' || cmd === '-h' || cmd === 'help') { io.out.write(HELP); return 0; }
@@ -65,6 +75,7 @@ export async function main(argv, io = { out: process.stdout, err: process.stderr
   if (cmd === 'prove') return runProve(rest, io);
   if (cmd === 'mcp') { await serve(); return 0; }
   if (cmd === 'url') return runUrl(rest, io);
+  if (cmd === 'storage') return runStorage(rest, io);
   if (cmd === 'skill') return runSkill(rest, io);
   io.err.write(`unknown command: ${cmd}\n\n${HELP}`);
   return 2;
@@ -90,6 +101,28 @@ function parseCommon(args, opt) {
 }
 const RENDER = () => ({ text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown });
 const failing = (report, failOn) => failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[failOn]);
+
+async function runStorage(args, io) {
+  const opt = { format: 'text', failOn: 'high', strict: false };
+  const map = { '--provider': 'provider', '--bucket': 'bucket', '--region': 'region', '--endpoint': 'endpoint', '--public-url': 'publicUrl', '--probe-key': 'probeKey', '--cors-origin': 'corsOrigin', '--format': 'format', '--fail-on': 'failOn' };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--strict') { opt.strict = true; continue; }
+    if (!map[a]) throw new UsageError(`unknown option ${a}`);
+    const v = args[++i];
+    if (v === undefined) throw new UsageError(`${a} needs a value`);
+    opt[map[a]] = v;
+  }
+  if (!['text', 'json', 'sarif', 'markdown'].includes(opt.format)) throw new UsageError(`--format must be text, json, sarif or markdown`);
+  if (!['high', 'medium', 'low', 'none'].includes(opt.failOn)) throw new UsageError(`--fail-on must be high, medium, low or none`);
+  const { format, failOn, strict, ...target } = opt;
+  let report;
+  try { report = await storage({ ...target, ...(io.fetchImpl ? { fetch: io.fetchImpl } : {}) }, io.env ?? process.env); } catch (e) { if (e instanceof TypeError) throw new UsageError(e.message); throw e; }
+  io.out.write(RENDER()[format](report));
+  if (failing(report, failOn)) return 1;
+  if (strict && report.notChecked.length) return 3;
+  return 0;
+}
 
 async function runUrl(args, io) {
   const opt = parseCommon(args, { format: 'text', failOn: 'high', strict: false, positional: [] });

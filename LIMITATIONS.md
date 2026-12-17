@@ -52,3 +52,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **`url` reads S3 Signature Version 4 and 2, Cloudflare R2 and Supabase Storage URLs.** Google
   Cloud Storage and Azure URLs are recognised and listed as not analysed.
 - **What revokes a Cloudflare R2 presigned URL is not tested.**
+- **`storage` runs only from the command line,** never from the MCP server, so an agent cannot point
+  it at a bucket or read the credentials it uses. Credentials come only from `REVIEW_*` variables.
+- **On R2, a bucket is judged public only against an address you give** (`--public-url`) or with an
+  account token (`REVIEW_CLOUDFLARE_*`): the R2 S3 endpoint refuses every anonymous request, so a
+  refusal there proves nothing and is not reported as private.
+- **Outside AWS, a "not public" policy status is not trusted.** Some S3-compatible services report it
+  wrongly; the anonymous probes test the behaviour instead.

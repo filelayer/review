@@ -14,6 +14,8 @@ const NETWORK = [
   /require\(\s*['"](node:)?(http|https|http2|net|tls|dgram|dns|child_process)['"]\s*\)/,
   /import\(\s*['"](node:)?(http|https|http2|net|tls|dgram|dns|child_process)['"]\s*\)/,
   /\bfetch\s*\(/,
+  // The global fetch taken under another name (seen in the storage client ported from audit).
+  /\b(globalThis|self|window|global)\s*\.\s*fetch\b|\b(globalThis|self|window|global)\s*\[\s*['"]fetch['"]\s*\]/,
   /\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|navigator\.sendBeacon/,
 ];
 const walk = (d) => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p]; });

@@ -64,6 +64,11 @@ test('T3-3: MCP scan and prove stay inside the server\'s working folder', async 
     const call = (name, args) => handle({ id: 1, method: 'tools/call', params: { name, arguments: args } }, { cwd: join(dir, 'app'), env: {} });
     assert.equal((await call('scan', { dir: '.' })).result.isError, undefined);
     for (const d of ['..', '/', join(dir), '../app/../..']) assert.equal((await call('scan', { dir: d })).result.isError, true, d);
+    // A sibling folder that shares the working folder's name as a prefix is outside it (N113).
+    mkdirSync(join(dir, 'app-secrets'));
+    writeFileSync(join(dir, 'app-secrets', 'review.prove.json'), '{}');
+    assert.equal((await call('scan', { dir: '../app-secrets' })).result.isError, true);
+    assert.equal((await call('prove', { config: '../app-secrets/review.prove.json' })).result.isError, true);
     writeFileSync(join(dir, 'outside.json'), '{}');
     assert.equal((await call('prove', { config: '../outside.json' })).result.isError, true);
     assert.match((await call('prove', { config: '../outside.json' })).result.content[0].text, /inside the server/);

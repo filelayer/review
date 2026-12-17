@@ -9,7 +9,8 @@
 //   severity   high | medium | low
 //   detector   which form can raise it: static (the CLI reading files), skill (a coding agent
 //              following the skill), prove (two real sessions against the running app),
-//              url (a signed URL the user pastes; read offline, signature removed first)
+//              url (a signed URL the user pastes; read offline, signature removed first),
+//              storage (the user's own bucket, read with credentials they give, GET/HEAD/OPTIONS only)
 //   claims     confirmed: raised only on a literal setting or an observed answer from the app
 //              suspected: inferred from code; the finding says what it depends on
 //   why, falsePositives, fix: plain text. A fix is always something the project can do with
@@ -59,14 +60,14 @@ export const RULES = [
 
   // Buckets and storage configuration.
   {
-    id: 'FR-B01', category: 'bucket', severity: 'high', detector: ['static'], claims: 'confirmed',
+    id: 'FR-B01', category: 'bucket', severity: 'high', detector: ['static', 'storage'], claims: 'confirmed',
     title: 'A bucket policy lets anyone read objects',
     why: 'Every object in the bucket, or under the prefix the policy names, is readable by anyone who knows or guesses its key.',
     falsePositives: 'The bucket holds only files that are public by design (marketing assets, public avatars) and no user files.',
     fix: 'Remove the public statement; serve private files through short-lived signed URLs or through your app after an access check. Keep public assets in a separate bucket.',
   },
   {
-    id: 'FR-B02', category: 'bucket', severity: 'medium', detector: ['static'], claims: 'confirmed',
+    id: 'FR-B02', category: 'bucket', severity: 'medium', detector: ['static', 'storage'], claims: 'confirmed',
     title: 'Public access blocking is turned off for a bucket',
     why: 'One later policy or ACL change is enough to make user files public, with nothing to stop it.',
     falsePositives: 'The bucket is meant to be public and holds no user files.',
@@ -80,7 +81,7 @@ export const RULES = [
     fix: 'Write user files without a public ACL (private is the default) and hand out signed URLs after an access check.',
   },
   {
-    id: 'FR-B04', category: 'bucket', severity: 'high', detector: ['static'], claims: 'confirmed',
+    id: 'FR-B04', category: 'bucket', severity: 'high', detector: ['static', 'storage'], claims: 'confirmed',
     title: 'A storage bucket or file store is declared public',
     why: 'Files stored there are served to anyone with the URL, with no access check by the app.',
     falsePositives: 'The store holds only files that are public by design.',
@@ -92,6 +93,27 @@ export const RULES = [
     why: 'A rule that checks only that the caller is signed in, or only the bucket name, gives every user every other user\'s files.',
     falsePositives: 'A second rule or the object path already limits each user to their own folder.',
     fix: 'Tie the rule to the caller: compare the owner field or the first path segment with the signed-in user id, or with a workspace the user belongs to.',
+  },
+  {
+    id: 'FR-B06', category: 'bucket', severity: 'high', detector: ['storage'], claims: 'confirmed',
+    title: 'Anyone can list the bucket',
+    why: 'A listing hands out every object key, so private files with unguessable names stop being unguessable.',
+    falsePositives: 'The bucket holds only files that are public by design.',
+    fix: 'Remove list permission for anonymous principals from the bucket policy and ACL, and keep public access blocking on.',
+  },
+  {
+    id: 'FR-B07', category: 'bucket', severity: 'low', detector: ['storage'], claims: 'confirmed',
+    title: 'Incomplete multipart uploads are never cleaned up',
+    why: 'Parts of abandoned uploads stay in the bucket, invisible in listings, holding data no one can see and costing storage.',
+    falsePositives: 'The app never uses multipart uploads.',
+    fix: 'Add a lifecycle rule that aborts incomplete multipart uploads after a few days.',
+  },
+  {
+    id: 'FR-B08', category: 'bucket', severity: 'medium', detector: ['storage'], claims: 'confirmed',
+    title: 'Deleted files stay retrievable as old versions',
+    why: 'With versioning on and no expiry for old versions, a file a user deleted can still be read by anyone with access to versions.',
+    falsePositives: 'Keeping old versions is a deliberate retention policy that users are told about.',
+    fix: 'Add a lifecycle rule that expires noncurrent versions, with the retention your users were promised.',
   },
 
   // Signed and public URLs.
@@ -163,7 +185,7 @@ export const RULES = [
 
   // CORS.
   {
-    id: 'FR-C01', category: 'cors', severity: 'high', detector: ['static'], claims: 'confirmed',
+    id: 'FR-C01', category: 'cors', severity: 'high', detector: ['static', 'storage'], claims: 'confirmed',
     title: 'Bucket CORS lets any origin write',
     why: 'Any website can drive a visitor\'s browser to upload into your bucket with URLs your app signed.',
     falsePositives: 'None that keeps the wildcard: list your app\'s origins instead.',

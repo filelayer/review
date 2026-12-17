@@ -77,7 +77,7 @@ export async function prove(cfg, options = {}) {
   const request = makeClient({
     allowedOrigins: [v.base.origin],
     allowedMethods: v.allowWrites ? ['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'POST', 'DELETE'] : ['GET', 'HEAD', 'OPTIONS'],
-    fetchImpl: options.fetchImpl ?? globalThis.fetch,
+    fetchImpl: options.fetchImpl,
   });
   const report = newReport({ kind: 'app', baseUrl: v.base.origin });
   report.proofs = [];

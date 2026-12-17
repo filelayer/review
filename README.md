@@ -36,6 +36,18 @@ session tokens before parsing, and never prints a URL back. It reports how long 
 lives, whether a long-term key signed it, whether it renders inline in a browser and
 whether an upload URL bounds its size.
 
+## Your bucket
+
+    REVIEW_AWS_ACCESS_KEY_ID=... REVIEW_AWS_SECRET_ACCESS_KEY=... \
+      node src/cli.js storage --provider s3 --bucket my-uploads --region eu-west-1
+
+Read-only, with your own credentials: bucket policy, public access blocking, ACLs,
+anonymous listing and reads, CORS, lifecycle and versioning, and for Cloudflare R2
+the r2.dev address and custom domains. It sends only GET, HEAD and OPTIONS, only to
+the endpoint, bucket and public URL you name, and runs no anonymous probe until your
+credentials have proved they reach the bucket. Credentials are read only from
+`REVIEW_*` variables, never from arguments.
+
 ## In GitHub
 
     - uses: filelayer/review@v0

@@ -11,6 +11,10 @@ content types served inline. Made by Filelayer, Apache-2.0.
   Silencing with a required reason.
 - `prove`: two real sessions against the running app. Read-only by default; sessions only from
   `REVIEW_SESSION_*` variables; only this machine or an origin you name.
+- `storage`: read-only checks of your own S3, R2 or S3-compatible bucket (ported from the Filelayer
+  audit tool), with credentials only from `REVIEW_*` variables and requests only to what you name.
+  Rules FR-B06 (anyone can list), FR-B07 (incomplete multipart uploads kept), FR-B08 (deleted files
+  kept as old versions).
 - `url -`: signed URLs pasted on standard input, read offline with signatures removed first.
 - Agent Skill `file-review` (`skill install`, `skill print`) and an MCP server over stdio (`mcp`).
 - GitHub Action (`action.yml`): scan, upload SARIF to code scanning, summary in the job.
