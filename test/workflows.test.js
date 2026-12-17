@@ -115,3 +115,58 @@ test('the v0 tag the README names does not trigger a publish; v0.1.0 does', () =
   const re = new RegExp(`^${glob.replace(/[.]/g, '\\.').replace(/\*/g, '[^/]*')}$`);
   assert.ok(!re.test('v0'), 'v0 would publish'); assert.ok(re.test('v0.1.0'));
 });
+
+// N161: publish.yml is the one workflow that can publish, so its code is fixed whole. Any change to it
+// (a step's if:, another Node version, a shallow checkout that breaks merge-base, an extra step) fails
+// here and has to change this copy in the same commit, where a reviewer sees both. Comments and blank
+// lines do not count; the action shas count.
+const EXPECTED_PUBLISH = `name: Publish
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Tag names the package version and points at main
+        env:
+          TAG: \${{ github.ref_name }}
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$v" ]; then echo "tag $TAG does not name package.json version $v"; exit 1; fi
+          case "$v" in *-dev*) echo "refusing to publish a -dev version"; exit 1;; esac
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag is not on main"; exit 1; }
+      - run: npm run verify
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm publish --provenance --access public`;
+const normalised = (t) => code(t).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).join('\n');
+
+test('publish.yml is exactly the reviewed copy (N161)', () => {
+  assert.equal(normalised(read('publish.yml')), EXPECTED_PUBLISH);
+});
+
+test('no workflow step or job is conditional: no if: anywhere in the workflows', () => {
+  for (const f of files) assert.ok(!/^\s*(- )?if:/m.test(code(read(f))), `${f}: a step or job has if:`);
+});
