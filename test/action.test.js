@@ -46,3 +46,13 @@ test('the step script works on a fixture: SARIF written, exit code passed throug
     assert.match(rf(join(tmp, 'summary.md'), 'utf8'), /File security review/);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('the last step fails the job on findings (exit 1) and on a run that could not finish, and passes on 0 (N119)', () => {
+  const last = action.split('\n    - ').pop();
+  const script = last.split('run: |')[1].split('\n').map((l) => l.replace(/^ {8}/, '')).join('\n');
+  const run = (code) => spawnSync('bash', ['-c', script], { env: { ...process.env, CODE: code }, encoding: 'utf8' }).status;
+  assert.equal(run('0'), 0);
+  assert.equal(run('1'), 1);
+  assert.equal(run('2'), 2);
+  assert.equal(run('3'), 3);
+});

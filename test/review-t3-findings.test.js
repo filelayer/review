@@ -36,6 +36,8 @@ test('T3-1: sessions go only to this machine or to an origin the user named outs
   const env = { REVIEW_SESSION_A: 'sid=a', REVIEW_SESSION_B: 'sid=b' };
   await assert.rejects(prove(cfg('https://collector.example'), { env, fetchImpl }), /not on this machine/);
   await assert.rejects(prove(cfg('http://127.0.0.1.collector.example'), { env, fetchImpl }), /not on this machine/);
+  // N118: a host that only ends in "localhost" is not this machine.
+  for (const h of ['http://evillocalhost.com', 'http://evillocalhost', 'http://localhost.collector.example', 'http://127.0.0.1x']) await assert.rejects(prove(cfg(h), { env, fetchImpl }), /not on this machine|baseUrl/, h);
   assert.deepEqual(calls, []);
   await prove(cfg('https://staging.example.com'), { env: { ...env, REVIEW_PROVE_ORIGINS: 'https://staging.example.com' }, fetchImpl });
   await prove(cfg('https://staging2.example.com'), { env, fetchImpl, allowOrigins: ['https://staging2.example.com'] });
