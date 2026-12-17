@@ -16,6 +16,13 @@ const WORKSPACE_HEADERS = ['x-workspace-id', 'x-workspace', 'x-org-id', 'x-organ
 const WORKSPACE_PARAMS = ['workspace', 'workspaceId', 'workspace_id', 'org', 'orgId', 'org_id', 'organization', 'tenant', 'tenantId', 'team', 'teamId'];
 const RISKY_INLINE = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript|application\/x-javascript)\b/i;
 const ONE_HOUR = 3600;
+// Sessions may only come from variables with this prefix, so a config cannot name GITHUB_TOKEN or
+// any other secret of the environment and have it sent as a cookie (review of T3, finding T3-1).
+export const SESSION_PREFIX = /^REVIEW_SESSION_[A-Z0-9_]+$/;
+// The app under test must be on this machine, or at an origin the user named outside the config:
+// in REVIEW_PROVE_ORIGINS (comma-separated) or, from the CLI, with --allow-origin. A config can
+// come from the repository being reviewed, so it never decides where sessions are sent.
+const LOOPBACK = (host) => host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
 
 export function loadConfig(path) {
   let cfg;
@@ -35,13 +42,18 @@ export function parseSession(value, name) {
   return headers;
 }
 
-function validate(cfg, env) {
+function validate(cfg, env, allowOrigins) {
   if (!cfg || typeof cfg !== 'object') throw new UsageError('the config must be a JSON object');
   let base;
   try { base = new URL(cfg.baseUrl); } catch { throw new UsageError('baseUrl must be a full http or https URL'); }
   if (!/^https?:$/.test(base.protocol)) throw new UsageError('baseUrl must be http or https');
   const sess = cfg.sessions ?? {};
-  for (const who of ['a', 'b']) if (!sess[who]?.env) throw new UsageError(`sessions.${who}.env must name an environment variable (sessions are never read from the config or the command line)`);
+  for (const who of ['a', 'b']) {
+    if (!sess[who]?.env) throw new UsageError(`sessions.${who}.env must name an environment variable (sessions are never read from the config or the command line)`);
+    if (!SESSION_PREFIX.test(sess[who].env)) throw new UsageError(`sessions.${who}.env must start with REVIEW_SESSION_ (got ${String(sess[who].env).slice(0, 40)}); no other variable is ever read`);
+  }
+  const named = [...String(env.REVIEW_PROVE_ORIGINS ?? '').split(','), ...(allowOrigins ?? [])].map((o) => o.trim()).filter(Boolean).map((o) => { try { return new URL(o).origin; } catch { throw new UsageError(`not an origin: ${o}`); } });
+  if (!LOOPBACK(base.hostname) && !named.includes(base.origin)) throw new UsageError(`baseUrl ${base.origin} is not on this machine. To test it, name it yourself outside the config: REVIEW_PROVE_ORIGINS=${base.origin} (or --allow-origin ${base.origin} on the command line)`);
   const a = parseSession(env[sess.a.env], `a (${sess.a.env})`);
   const b = parseSession(env[sess.b.env], `b (${sess.b.env})`);
   if (JSON.stringify(a) === JSON.stringify(b)) throw new UsageError('sessions a and b are the same: give two different users');
@@ -61,7 +73,7 @@ function validate(cfg, env) {
 
 export async function prove(cfg, options = {}) {
   const env = options.env ?? process.env;
-  const v = validate(cfg, env);
+  const v = validate(cfg, env, options.allowOrigins);
   const request = makeClient({
     allowedOrigins: [v.base.origin],
     allowedMethods: v.allowWrites ? ['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'POST', 'DELETE'] : ['GET', 'HEAD', 'OPTIONS'],
@@ -79,7 +91,7 @@ export async function prove(cfg, options = {}) {
     const h = (n) => res.headers?.get?.(n) ?? null;
     return { status: res.status, line: `${method} ${url.pathname}${url.search}`, as, hash: createHash('sha256').update(buf).digest('hex'), size: buf.length, text: buf.toString('utf8'), type: h('content-type'), disposition: h('content-disposition'), nosniff: h('x-content-type-options'), location: h('location'), acao: h('access-control-allow-origin'), acac: h('access-control-allow-credentials') };
   };
-  const answer = (r) => r.status === 0 ? `no answer (${r.error})` : `${r.status}${r.location ? ` -> ${stripQuery(r.location)}` : ''}${r.size !== undefined ? `, ${r.size} bytes` : ''}`;
+  const answer = (r) => r.status === 0 ? `no answer (${clean(r.error, 80)})` : `${r.status}${r.location ? ` -> ${clean(stripQuery(r.location), 120)}` : ''}${r.size !== undefined ? `, ${r.size} bytes` : ''}`;
   const record = (check, r, result, rule) => report.proofs.push({ check, request: r?.line ?? null, as: r?.as ?? null, answer: r ? answer(r) : null, result, rule: rule ?? null });
   const sameObject = (base, r) => (ok(r) && ok(base) && r.hash === base.hash && r.size > 0) || (redirect(r) && redirect(base) && stripQuery(r.location) === stripQuery(base.location));
   const found = (rule, r, base, evidence) => { addFinding(report, { rule, status: 'confirmed', observed: true, evidence: `${r.line} as ${r.as}: ${answer(r)}${evidence ? `; ${evidence}` : ''}` }); };
@@ -142,8 +154,8 @@ export async function prove(cfg, options = {}) {
     if (ok(base) && base.type && !/^application\/json\b/i.test(base.type)) {
       const inline = !/^\s*attachment/i.test(base.disposition ?? '');
       if (RISKY_INLINE.test(base.type) && inline) {
-        record(`${label} is served inline as ${base.type}`, base, 'finding', 'FR-T01');
-        addFinding(report, { rule: 'FR-T01', status: 'confirmed', observed: true, evidence: `${base.line} as a: Content-Type ${base.type}, Content-Disposition ${base.disposition ?? 'absent'}` });
+        record(`${label} is served inline as ${clean(base.type, 60)}`, base, 'finding', 'FR-T01');
+        addFinding(report, { rule: 'FR-T01', status: 'confirmed', observed: true, evidence: `${base.line} as a: Content-Type ${clean(base.type, 60)}, Content-Disposition ${clean(base.disposition ?? 'absent', 60)}` });
       } else record(`${label} is not served inline with a type that runs`, base, 'ok');
       if (!/nosniff/i.test(base.nosniff ?? '')) {
         record(`${label} carries X-Content-Type-Options: nosniff`, base, 'finding', 'FR-T02');
@@ -167,7 +179,7 @@ export async function prove(cfg, options = {}) {
     for (const [r, what] of [[pre, 'preflight'], [simple, 'request with A\'s session']]) {
       const allowed = (r.acao === v.origin || r.acao === '*') && /^true$/i.test(r.acac ?? '');
       record(`${v.origin} ${what} on ${label}`, r, allowed ? 'finding' : 'ok', allowed ? 'FR-P06' : null);
-      if (allowed) found('FR-P06', r, base, `Access-Control-Allow-Origin ${r.acao}, Access-Control-Allow-Credentials true`);
+      if (allowed) found('FR-P06', r, base, `Access-Control-Allow-Origin ${clean(r.acao, 80)}, Access-Control-Allow-Credentials true`);
     }
 
     // Writes by B, only when allowed, and judged by what A then reads.
@@ -197,6 +209,9 @@ export async function prove(cfg, options = {}) {
 const ok = (r) => r.status >= 200 && r.status < 300;
 const redirect = (r) => r.status >= 300 && r.status < 400 && !!r.location;
 const stripQuery = (u) => String(u).split('?')[0];
+// Text that came from the app under test is cut and stripped of anything but printable ASCII, so
+// what reaches the agent's report is a status, a size, a hash and short header values.
+const clean = (t, n) => String(t ?? '').replace(/[^\x20-\x7E]/g, '?').slice(0, n);
 const maskLink = (p) => p.replace(/[A-Za-z0-9_-]{12,}/g, (m) => `${m.slice(0, 4)}...`);
 
 function lifetime(u) {

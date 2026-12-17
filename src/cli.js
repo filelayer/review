@@ -29,7 +29,9 @@ Usage:
       --config <file>                     silencing file (default filelayer-review.json in dir)
   filelayer-review prove <config>    two real sessions against the running app
       same --format and --fail-on; --strict exits 3 when a check could not run.
-      Sessions are read only from the environment variables the config names.
+      Sessions are read only from REVIEW_SESSION_* environment variables.
+      The app must run on this machine, or be named by you outside the config:
+      --allow-origin https://staging.example.com or REVIEW_PROVE_ORIGINS=...
   filelayer-review skill print       write the file-review Agent Skill to standard output
   filelayer-review skill install     add it as .claude/skills/file-review/SKILL.md
       --dir <folder>                      install somewhere else; --force replaces an existing file
@@ -73,6 +75,7 @@ function parseCommon(args, opt) {
     else if (a === '--strict') opt.strict = true;
     else if (a === '--only' && 'only' in opt) opt.only = val().split(',').map((s) => s.trim().toUpperCase());
     else if (a === '--config' && 'config' in opt) opt.config = val();
+    else if (a === '--allow-origin' && 'allowOrigins' in opt) opt.allowOrigins.push(val());
     else if (a.startsWith('-')) throw new UsageError(`unknown option ${a}`);
     else opt.positional.push(a);
   }
@@ -103,9 +106,9 @@ function runSkill(args, io) {
 }
 
 async function runProve(args, io) {
-  const opt = parseCommon(args, { format: 'text', failOn: 'high', strict: false, positional: [] });
+  const opt = parseCommon(args, { format: 'text', failOn: 'high', strict: false, positional: [], allowOrigins: [] });
   if (opt.positional.length !== 1) throw new UsageError('prove needs one config file: filelayer-review prove review.prove.json');
-  const report = await prove(loadConfig(opt.positional[0]));
+  const report = await prove(loadConfig(opt.positional[0]), { allowOrigins: opt.allowOrigins });
   io.out.write(RENDER()[opt.format](report));
   if (failing(report, opt.failOn)) return 1;
   if (opt.strict && report.proofs.some((p) => p.result === 'not run')) return 3;

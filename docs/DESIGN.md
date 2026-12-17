@@ -48,7 +48,8 @@ src/mcp/               stdio MCP server over the same functions, and the skill a
   `scan` for the deterministic part when the CLI is available, and it can write the `prove`
   config for the routes it found, for the user to run with their own sessions.
 - **MCP server**: tools `scan`, `prove`, `list_rules`, `explain_rule`; prompt `file-review` is
-  the skill. stdio only.
+  the skill. stdio only. `scan` and `prove` accept only paths inside the folder the server was
+  started in; `prove` returns statuses, sizes, hashes and short header values, never bodies.
 - **GitHub Action** (later): runs `scan --format sarif` and uploads to code scanning.
 
 ## The two-session proof without knowing the app
@@ -73,6 +74,15 @@ The app is unknown, so the user (or the agent through the skill) describes it in
 Each session variable holds a header line (`Cookie: sid=...` or `Authorization: Bearer ...`,
 one per line) or a bare cookie string. Sessions are read only from the environment, never from
 the config or the command line, and never printed. The same value for A and B is refused.
+
+The config can come from the repository being reviewed, so it never decides what is sent or where:
+
+- the variables it names must start with `REVIEW_SESSION_`; any other name is refused before a
+  request is made, so a config cannot have `GITHUB_TOKEN` or any other secret sent as a cookie;
+- `baseUrl` must be on this machine (`localhost`, `*.localhost`, `127.x.x.x`, `[::1]`) or an
+  origin the user names outside the config: `REVIEW_PROVE_ORIGINS` in the environment
+  (comma-separated) or `--allow-origin` on the command line. The MCP server reads only the
+  environment it was started with.
 
 For each file, in order:
 

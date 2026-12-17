@@ -2,7 +2,8 @@
 // own: scan reads the folder it is given; prove reaches only the app its config names, through
 // src/net/client.js, with sessions from this process's environment.
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { scan } from '../scan/index.js';
 import { prove, loadConfig } from '../prove/index.js';
@@ -11,11 +12,20 @@ import { RULES, ruleById } from '../rules/registry.js';
 const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const SKILL = () => readFileSync(new URL('../../skills/file-review/SKILL.md', import.meta.url), 'utf8');
 
+// Paths given by the agent must stay inside the folder the server was started in (finding T3-3).
+function inside(root, p, file = false) {
+  try {
+    const base = realpathSync(root);
+    const real = realpathSync(resolve(base, p));
+    return real === base && !file ? real : real.startsWith(base + sep) ? real : null;
+  } catch { return null; }
+}
+
 export const TOOLS = [
   { name: 'scan', description: 'Read the code in a folder and report file-security findings (buckets, signed URLs, CORS, share tokens, content types, workspace taken from the request). Read-only; sends nothing anywhere. Returns the JSON report: findings are confirmed or suspected, each with file, line and fix.',
-    inputSchema: { type: 'object', properties: { dir: { type: 'string', description: 'Folder to read (absolute, or relative to the server\'s working folder)' }, only: { type: 'array', items: { type: 'string' }, description: 'Rule ids to run, e.g. ["FR-U01"]' } }, required: ['dir'] } },
-  { name: 'prove', description: 'Check the running app with two real sessions, as described in a review.prove.json file: can user B, or nobody, read or list user A\'s files, does a revoked link stop, is a foreign origin allowed with credentials. Sessions are read from the environment variables the config names, never from arguments. Sends only GET, HEAD and OPTIONS unless the config allows writes, and only to the app.',
-    inputSchema: { type: 'object', properties: { config: { type: 'string', description: 'Path to review.prove.json' } }, required: ['config'] } },
+    inputSchema: { type: 'object', properties: { dir: { type: 'string', description: 'Folder to read: the server\'s working folder or a folder inside it' }, only: { type: 'array', items: { type: 'string' }, description: 'Rule ids to run, e.g. ["FR-U01"]' } }, required: ['dir'] } },
+  { name: 'prove', description: 'Check the running app with two real sessions, as described in a review.prove.json file: can user B, or nobody, read or list user A\'s files, does a revoked link stop, is a foreign origin allowed with credentials. Sessions are read only from REVIEW_SESSION_* environment variables of this server. The app must run on this machine or at an origin the user listed in REVIEW_PROVE_ORIGINS when starting the server; the config cannot widen that. Sends only GET, HEAD and OPTIONS unless the config allows writes. Returns statuses, sizes and hashes, never response bodies.',
+    inputSchema: { type: 'object', properties: { config: { type: 'string', description: 'Path to review.prove.json, inside the server\'s working folder' } }, required: ['config'] } },
   { name: 'list_rules', description: 'List every rule: id, severity, what it can claim (confirmed or suspected), which form raises it, title.', inputSchema: { type: 'object', properties: {} } },
   { name: 'explain_rule', description: 'Explain one rule: why it matters, when it is not a problem, how to fix it.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
 ];
@@ -41,11 +51,15 @@ export async function handle(msg, options = {}) {
       try {
         if (params.name === 'scan') {
           if (typeof a.dir !== 'string') return reply(text('dir is required', true));
-          return reply(text(JSON.stringify(scan(resolve(options.cwd ?? process.cwd(), a.dir), { only: a.only }), null, 2)));
+          const target = inside(options.cwd ?? process.cwd(), a.dir);
+          if (!target) return reply(text('dir must be the server\'s working folder or a folder inside it', true));
+          return reply(text(JSON.stringify(scan(target, { only: a.only }), null, 2)));
         }
         if (params.name === 'prove') {
           if (typeof a.config !== 'string') return reply(text('config is required', true));
-          const report = await prove(loadConfig(resolve(options.cwd ?? process.cwd(), a.config)), { env: options.env ?? process.env, fetchImpl: options.fetchImpl });
+          const cfgPath = inside(options.cwd ?? process.cwd(), a.config, true);
+          if (!cfgPath) return reply(text('config must be a file inside the server\'s working folder', true));
+          const report = await prove(loadConfig(cfgPath), { env: options.env ?? process.env, fetchImpl: options.fetchImpl });
           return reply(text(JSON.stringify(report, null, 2)));
         }
         if (params.name === 'list_rules') return reply(text(JSON.stringify(RULES.map(({ id: rid, severity, claims, detector, title }) => ({ id: rid, severity, claims, detector, title })), null, 2)));
