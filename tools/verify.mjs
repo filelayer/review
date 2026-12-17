@@ -8,6 +8,7 @@ const steps = [
   ['check:no-network', ['node', 'tools/check-no-network.mjs']],
   ['check:neutral-fixes', ['node', 'tools/check-neutral-fixes.mjs']],
   ['check:skill', ['node', 'tools/gen-skill.mjs', '--check']],
+  ['check:tarball', ['node', 'tools/check-tarball.mjs']],
   ['check:mutation', ['node', 'tools/check-mutation.mjs']],
 ];
 let failed = 0;
