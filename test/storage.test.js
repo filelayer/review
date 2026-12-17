@@ -197,7 +197,7 @@ test('CLI storage: target only from its arguments, credentials only from REVIEW_
 });
 
 test('N128: a bucket or region that is not a valid name is refused before any request', async () => {
-  for (const bucket of ['evil.example/', 'x#', 'a@b', 'files:443', 'Files', 'ab', 'a..b', '192.168.1.1', '-files', 'files?x=1']) {
+  for (const bucket of ['xn--files', 'evil.example/', 'x#', 'a@b', 'files:443', 'Files', 'ab', 'a..b', '192.168.1.1', '-files', 'files?x=1']) {
     const fake = fakeStorage();
     await assert.rejects(checkStorage({ provider: 's3', bucket, region: 'us-east-1', credentials: CREDS, fetch: fake.fetch }), TypeError, bucket);
     assert.equal(fake.calls.length, 0, bucket);
