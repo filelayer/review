@@ -133,3 +133,9 @@ test('no Google or Azure signature, signing account, key id or object path ever 
   const all = JSON.stringify(analyzeUrls(Object.values(BAD), { now }));
   for (const s of ['GSIGSECRET', 'AZSIGSECRET', 'signer', 'proj-123', 'GOOG1EXAMPLEHMACACCESSID', '00000000-1111', '55555555-6666', 'users/1/a.pdf']) assert.ok(!all.includes(s), s);
 });
+
+test('Azure with a start time counts from it, not from now: signed 2 h ago, 30 min left, is 2 h 30 min', () => {
+  const r = analyzeUrls([az(`st=2026-12-17T09:00:00Z&se=2026-12-17T11:30:00Z&sp=r&${USER_DELEGATION}`)], { now });
+  assert.deepEqual(r.findings.map((f) => f.rule), ['FR-U01']);
+  assert.match(r.findings[0].evidence, /valid for 2\.5 hours from its start time/);
+});
