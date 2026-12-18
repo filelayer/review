@@ -69,8 +69,14 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **The GitHub Action uploads the SARIF report to your repository's code scanning by default.** That
   upload is GitHub's, from your workflow; set `upload-sarif: false` to keep the report in the job.
   The Action runs its own copy of the CLI and downloads nothing else.
-- **`url` reads S3 Signature Version 4 and 2, Cloudflare R2 and Supabase Storage URLs.** Google
-  Cloud Storage and Azure URLs are recognised and listed as not analysed.
+- **`url` reads S3 Signature Version 4 and 2, Cloudflare R2, Supabase Storage, Google Cloud Storage
+  (V4 and V2 signing) and Azure SAS URLs.** Other signed URLs are listed as not recognised.
+- **A Google Cloud Storage URL does not record its method,** so `url` cannot tell an upload URL and
+  does not judge its size limit, and for a service account (RSA) signature it cannot tell a
+  downloaded key from IAM signing. Both are listed as not checked.
+- **An Azure SAS with no start time (`st`) is judged on what is left from now,** which is a lower
+  bound on the lifetime it was given. A SAS for Azure Files, Queues or Tables is read with the same
+  checks as a Blob SAS, and the reach of an account SAS (`ss`, `srt`) is not judged.
 - **What revokes a Cloudflare R2 presigned URL is not tested.**
 - **`storage` runs only from the command line,** never from the MCP server, so an agent cannot point
   it at a bucket or read the credentials it uses. Credentials come only from `REVIEW_*` variables.

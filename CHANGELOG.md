@@ -9,6 +9,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - `scan` reads Python: eleven more detectors for boto3 presigned URLs and posts (FR-U01, FR-U03),
   boto3 public ACLs and django-storages settings (FR-B03), and Django, FastAPI and Starlette serving
   files inline (FR-T01). What it does not read in Python is in LIMITATIONS.md.
+- `url` reads Google Cloud Storage (V4 and V2 signing) and Azure SAS URLs: lifetime (FR-U01),
+  HMAC keys and SAS signed with the account key (FR-U05), V2 signing (FR-U06, now worded for both
+  S3 and Google Cloud Storage), uploads a SAS cannot bound (FR-U03) and inline types (FR-T01).
 
 ## 0.1.0 (2026-12-18)
 

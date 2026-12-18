@@ -24,6 +24,99 @@ function duration(seconds) {
   return unit(s, 'second');
 }
 
+// Google Cloud Storage and Azure: one check per finding, each with its own bad URL in
+// test/url.test.js, where every check is also seen to fail by switching it off (opts.disable).
+// A check reads only parameters that remain after stripSecrets(); none of them echoes a value
+// that names an account, a key or an object.
+const inlineType = (p, ctKey, cdKey) => {
+  const ct = (p.get(ctKey) ?? '').split(';')[0].trim().toLowerCase();
+  return RENDERS_INLINE.has(ct) && !(p.get(cdKey) ?? '').toLowerCase().startsWith('attachment') ? ct : null;
+};
+const isoDate = (s) => { if (!s) return null; const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00Z` : s); return Number.isNaN(d.getTime()) ? null : d; };
+const expiryNote = (ctx, expiresAt) => {
+  const left = Math.round((expiresAt.getTime() - ctx.now.getTime()) / 1000);
+  ctx.note(left <= 0 ? `expired ${duration(left)} ago, at ${expiresAt.toISOString()}` : `expires in ${duration(left)}, at ${expiresAt.toISOString()}`);
+};
+
+export const URL_CHECKS = [
+  {
+    id: 'gcs/lifetime', rule: 'FR-U01', provider: 'Google Cloud Storage',
+    run(ctx) {
+      const { p } = ctx;
+      if (!p.has('x-goog-algorithm')) {
+        const epoch = Number(p.get('expires'));
+        if (Number.isInteger(epoch) && epoch > 0) expiryNote(ctx, new Date(epoch * 1000));
+        ctx.notChecked('lifetime', 'V2 signing does not record when the URL was signed');
+        return;
+      }
+      const signedAt = parseAmzDate(p.get('x-goog-date'));
+      const exp = Number(p.get('x-goog-expires'));
+      if (!signedAt || !Number.isInteger(exp) || exp <= 0) { ctx.notChecked('lifetime', 'X-Goog-Date or X-Goog-Expires is missing or malformed'); return; }
+      if (exp > ctx.max) ctx.find('FR-U01', `valid for ${duration(exp)} from signing (threshold ${duration(ctx.max)})`);
+      expiryNote(ctx, new Date(signedAt.getTime() + exp * 1000));
+      if (exp > SIGV4_MAX) ctx.note(`X-Goog-Expires is ${exp}, above the ${SIGV4_MAX} seconds V4 signing documents as its maximum`);
+    },
+  },
+  {
+    id: 'gcs/hmac-key', rule: 'FR-U05', provider: 'Google Cloud Storage',
+    run(ctx) {
+      const alg = (ctx.p.get('x-goog-algorithm') ?? '').toUpperCase();
+      if (alg === 'GOOG4-HMAC-SHA256') ctx.find('FR-U05', 'signed with an HMAC key (GOOG4-HMAC-SHA256), a long-term key that only deleting or deactivating revokes');
+      else ctx.notChecked('key type', 'signed with a service account (RSA): the URL does not say whether a downloaded key or IAM signing was used');
+    },
+  },
+  {
+    id: 'gcs/v2', rule: 'FR-U06', provider: 'Google Cloud Storage',
+    run(ctx) {
+      if (!ctx.p.has('x-goog-algorithm') && ctx.p.has('googleaccessid')) ctx.find('FR-U06', 'signed with V2 signing (GoogleAccessId and Expires)');
+    },
+  },
+  {
+    id: 'gcs/inline-type', rule: 'FR-T01', provider: 'Google Cloud Storage',
+    run(ctx) {
+      const ct = inlineType(ctx.p, 'response-content-type', 'response-content-disposition');
+      if (ct) ctx.find('FR-T01', `asks the storage service to answer with Content-Type ${ct}, so a browser renders or runs the file on the storage domain`);
+      ctx.notChecked('upload size', 'a Google Cloud Storage URL does not record its method, so it cannot tell an upload URL');
+    },
+  },
+  {
+    id: 'azure/lifetime', rule: 'FR-U01', provider: 'Azure Blob Storage',
+    run(ctx) {
+      const se = isoDate(ctx.p.get('se')); const st = isoDate(ctx.p.get('st'));
+      if (!se) { ctx.notChecked('lifetime', 'se (expiry) is missing or malformed'); return; }
+      // With no start time the URL was signed at or before now, so se - now is a lower bound.
+      const lifetime = Math.round((se.getTime() - (st ?? ctx.now).getTime()) / 1000);
+      if (lifetime > ctx.max) ctx.find('FR-U01', st ? `valid for ${duration(lifetime)} from its start time (threshold ${duration(ctx.max)})` : `valid for at least ${duration(lifetime)} more (no start time in the URL; counted from now; threshold ${duration(ctx.max)})`);
+      expiryNote(ctx, se);
+    },
+  },
+  {
+    id: 'azure/account-key', rule: 'FR-U05', provider: 'Azure Blob Storage',
+    run(ctx) {
+      const { p } = ctx;
+      if (p.has('skoid')) ctx.note('signed with a user delegation key: revoking the user\'s delegation keys revokes it');
+      else if (p.has('si')) ctx.note('bound to a stored access policy: changing or deleting that policy revokes it');
+      else ctx.find('FR-U05', `signed with the storage account key (no stored access policy, no user delegation key)${p.has('ss') ? ', as an account SAS' : ''}: only rotating the account key revokes it`);
+    },
+  },
+  {
+    id: 'azure/write', rule: 'FR-U03', provider: 'Azure Blob Storage',
+    run(ctx) {
+      const sp = ctx.p.get('sp') ?? '';
+      if (/[acw]/.test(sp)) ctx.find('FR-U03', `grants upload (sp=${sp.replace(/[^a-z]/gi, '')}); a SAS cannot bound the size of what is uploaded`);
+      if (/d/.test(sp)) ctx.note(`also grants delete (sp=${sp.replace(/[^a-z]/gi, '')})`);
+      if (/http(?!s)/.test(ctx.p.get('spr') ?? '')) ctx.note('allows plain HTTP (spr includes http)');
+    },
+  },
+  {
+    id: 'azure/inline-type', rule: 'FR-T01', provider: 'Azure Blob Storage',
+    run(ctx) {
+      const ct = inlineType(ctx.p, 'rsct', 'rscd');
+      if (ct) ctx.find('FR-T01', `asks the storage service to answer with Content-Type ${ct} (rsct), so a browser renders or runs the file on the storage domain`);
+    },
+  },
+];
+
 /** Analyse several pasted URLs into one report. Lines that are empty or comments are skipped. */
 export function analyzeUrls(lines, opts = {}) {
   const report = newReport({ kind: 'url', count: 0 });
@@ -60,8 +153,13 @@ function analyzeOne(raw, label, report, opts) {
   const find = (rule, t) => addFinding(report, { rule, status: 'confirmed', observed: true, evidence: ev(t) });
   const note = (t) => report.notes.push(ev(t));
 
-  if (provider === 'unknown') { report.notChecked.push({ what: label, reason: 'not a recognised signed URL (S3 Signature Version 4 or 2, Cloudflare R2, Supabase Storage)' }); return; }
-  if (provider === 'Google Cloud Storage' || provider === 'Azure Blob Storage') { report.notChecked.push({ what: label, reason: `${provider} signed URLs are recognised but not analysed yet` }); return; }
+  if (provider === 'unknown') { report.notChecked.push({ what: label, reason: 'not a recognised signed URL (S3 Signature Version 4 or 2, Cloudflare R2, Supabase Storage, Google Cloud Storage, Azure Blob Storage SAS)' }); return; }
+  if (provider === 'Google Cloud Storage' || provider === 'Azure Blob Storage') {
+    const disabled = new Set(opts.disable ?? []);
+    const ctx = { p, now, max, find, note, notChecked: (what, reason) => report.notChecked.push({ what: `${label} ${what}`, reason }) };
+    for (const c of URL_CHECKS) if (c.provider === provider && !disabled.has(c.id)) c.run(ctx);
+    return;
+  }
 
   const keyType = (keyId) => {
     if (!/^(AKIA|ASIA)[A-Z0-9]{12,}$/.test(keyId ?? '')) { report.notChecked.push({ what: `${label} key type`, reason: 'the access key id is not in AWS format' }); return; }
