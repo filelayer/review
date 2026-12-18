@@ -428,10 +428,21 @@ function assignedValue(rest) {
   return rest;
 }
 
-// Calls in a policy condition to functions that are not SQL built-ins or storage helpers.
-const SQL_BUILTINS = new Set(['using', 'check', 'and', 'or', 'not', 'in', 'any', 'all', 'array', 'coalesce', 'nullif', 'lower', 'upper', 'trim', 'length', 'left', 'right', 'substring', 'split_part', 'position', 'cast', 'now', 'array_length', 'cardinality', 'regexp_match', 'regexp_replace', 'starts_with', 'storage.filename', 'storage.extension', 'storage.foldername']);
+// Calls in a policy condition to functions of the project: schema-qualified outside pg_catalog and
+// storage (public.is_member), or a name that is not a known PostgreSQL function. A known function
+// (concat, date_trunc) does not move a policy to not checked (N206): it still raises FR-B05.
+const PG_FUNCTIONS = new Set(['using', 'check', 'and', 'or', 'not', 'in', 'any', 'all', 'some', 'array', 'row', 'cast', 'coalesce', 'nullif', 'greatest', 'least',
+  'lower', 'upper', 'initcap', 'trim', 'btrim', 'ltrim', 'rtrim', 'length', 'char_length', 'octet_length', 'left', 'right', 'substr', 'substring', 'split_part', 'position', 'strpos',
+  'replace', 'translate', 'concat', 'concat_ws', 'format', 'repeat', 'reverse', 'lpad', 'rpad', 'starts_with', 'md5', 'encode', 'decode', 'quote_literal', 'quote_ident',
+  'now', 'current_date', 'current_time', 'current_timestamp', 'localtimestamp', 'date_trunc', 'date_part', 'extract', 'age', 'to_char', 'to_date', 'to_timestamp', 'make_date', 'make_interval',
+  'abs', 'round', 'floor', 'ceil', 'ceiling', 'mod', 'power', 'sqrt', 'random', 'gen_random_uuid', 'uuid_generate_v4',
+  'array_length', 'array_position', 'array_positions', 'array_to_string', 'string_to_array', 'unnest', 'cardinality', 'array_append', 'array_cat']);
+const PG_PREFIX = /^(regexp_|json_|jsonb_|to_json|to_jsonb|array_|pg_catalog\.)/;
 function projectFunctionCalls(cond) {
-  return [...cond.matchAll(/(?<![\w."])([a-z_]\w*(?:\.[a-z_]\w*)?)\s*\(/gi)].map((m) => m[1].toLowerCase()).filter((n) => !SQL_BUILTINS.has(n));
+  return [...cond.matchAll(/(?<![\w."])([a-z_]\w*(?:\.[a-z_]\w*)?)\s*\(/gi)].map((m) => m[1].toLowerCase()).filter((n) => {
+    if (n.startsWith('storage.')) return false;
+    return !PG_FUNCTIONS.has(n) && !PG_PREFIX.test(n);
+  });
 }
 
 function handlesFiles(t) {

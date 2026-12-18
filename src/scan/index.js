@@ -55,7 +55,10 @@ export function scan(dir, options = {}) {
   report.checked.push(`${files.length} files (${kinds.join(', ') || 'none'})`, `static rules ${staticRules.join(' ')}`);
   for (const [lang, n] of Object.entries(stats.notAnalysed)) report.notChecked.push({ what: `${n} ${lang} files`, reason: 'this language is not analysed yet' });
   if (stats.tooLarge) report.notChecked.push({ what: `${stats.tooLarge} files over 1 MB`, reason: 'skipped' });
-  if (stats.notWrittenHere) report.notChecked.push({ what: `${stats.notWrittenHere} generated or minified code files`, reason: 'not written in this project (in a generated/ or .prisma/ folder, a generated header, or minified lines); skipped' });
+  if (stats.notWrittenHere.length) {
+    const n = stats.notWrittenHere.length; const shown = stats.notWrittenHere.slice(0, 20);
+    report.notChecked.push({ what: `${n} generated or minified code files: ${shown.join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}`, reason: 'not written in this project (in generated/prisma, .prisma or __generated__, a tool\'s generated header, or minified lines); skipped' });
+  }
   if (stats.secretSkipped) report.notChecked.push({ what: `${stats.secretSkipped} secret or credential files`, reason: 'never opened' });
   report.notChecked.push({ what: 'who can read or write whose files in route code (FR-A01, FR-A02, FR-A03), link expiry and revocation (FR-L01, FR-L02)', reason: 'needs reading the code as a reviewer: run the file-review skill in your coding agent' });
   report.notChecked.push({ what: 'the running app', reason: 'run prove with two real sessions' });
