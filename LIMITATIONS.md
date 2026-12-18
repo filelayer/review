@@ -20,7 +20,8 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   workspace taken from the request in one route is missed when another route in the same file
   checks membership. The skill reads route by route.
 - **FR-T01 from `scan` stays silent in a file that mentions `attachment` or `nosniff` anywhere.**
-  `prove` confirms what the browser actually receives.
+  In Python, `as_attachment=` and `content_disposition_type=` are judged call by call instead, so
+  they do not silence the file. `prove` confirms what the browser actually receives.
 - **Generated and minified code is not read.** A JavaScript or TypeScript file under
   `generated/prisma/`, `.prisma/` or `__generated__/`, one whose first lines carry a mark that tools
   write (`@generated`, `Code generated ... DO NOT EDIT`, Prisma's or protoc's header), or one with

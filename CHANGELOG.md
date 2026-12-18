@@ -6,7 +6,7 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased (0.2.0)
 
-- `scan` reads Python: nine more detectors for boto3 presigned URLs and posts (FR-U01, FR-U03),
+- `scan` reads Python: eleven more detectors for boto3 presigned URLs and posts (FR-U01, FR-U03),
   boto3 public ACLs and django-storages settings (FR-B03), and Django, FastAPI and Starlette serving
   files inline (FR-T01). What it does not read in Python is in LIMITATIONS.md.
 

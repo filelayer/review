@@ -170,3 +170,30 @@ test('Python files are read by scan, and listed as read, not as not analysed', (
     assert.ok(!r.notChecked.some((n) => /Python/.test(n.what)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Python FR-T01 is judged per call: an attachment in one view does not hide an inline file in another', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-py-t01-'));
+  const lines = (name, src) => { writeFileSync(join(dir, name), src); };
+  try {
+    lines('dj.py', [
+      'from django.http import FileResponse',
+      'def a(request, doc):',
+      '    return FileResponse(doc.file.open("rb"), as_attachment=True)',
+      'def b(request, doc):',
+      '    return FileResponse(doc.file.open("rb"), as_attachment=False)',
+      'def c(request, doc):',
+      '    return FileResponse(doc.file.open("rb"))',
+    ].join('\n'));
+    lines('st.py', [
+      'from fastapi.responses import FileResponse',
+      'def a(name):',
+      '    return FileResponse(f"uploads/{name}", filename=name)',
+      'def b(name):',
+      '    return FileResponse(f"uploads/{name}", filename=name, content_disposition_type="inline")',
+      'def c(name):',
+      '    return FileResponse(f"uploads/{name}", content_disposition_type="attachment")',
+    ].join('\n'));
+    const r = scan(dir, { ignores: [] });
+    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-T01').map((f) => `${f.file}:${f.line}`).sort(), ['dj.py:5', 'dj.py:7', 'st.py:5']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

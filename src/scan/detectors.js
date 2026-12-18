@@ -473,12 +473,20 @@ export const DETECTORS = [
     id: 'FR-T01/django-file-response', rule: 'FR-T01', kinds: ['python'],
     run(file) {
       const t = prep(file); const out = [];
-      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t) || /attachment|nosniff/i.test(t)) return out;
+      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
       for (const { at, args } of calls(t, 'FileResponse')) {
         if (/\bas_attachment\s*=\s*True\b/.test(args)) continue;
         if (pySafeLiteralType(pyKw(args, 'content_type'))) continue;
         out.push(hit(t, at, 'FileResponse(...) without as_attachment=True: served inline, type taken from the stored name'));
       }
+      return out;
+    },
+  },
+  {
+    id: 'FR-T01/django-http-response', rule: 'FR-T01', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
       for (const name of ['HttpResponse', 'StreamingHttpResponse']) for (const { at, args } of calls(t, name)) {
         const v = pyKw(args, 'content_type');
         if (v !== undefined && !/^\s*['"]/.test(v)) out.push(hit(t, at, `${name}(..., content_type=${v.trim()}) with no Content-Disposition: attachment in this file`));
@@ -500,15 +508,25 @@ export const DETECTORS = [
     },
   },
   {
+    id: 'FR-T01/starlette-file-response', rule: 'FR-T01', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
+      for (const { at, args } of calls(t, 'FileResponse')) {
+        // Starlette sends Content-Disposition: attachment when filename= is given, unless told inline.
+        const disposition = /^\s*['"](\w+)['"]\s*$/.exec(pyKw(args, 'content_disposition_type') ?? '')?.[1];
+        if (disposition === 'attachment' || (pyKw(args, 'filename') !== undefined && disposition !== 'inline')) continue;
+        if (pySafeLiteralType(pyKw(args, 'media_type'))) continue;
+        out.push(hit(t, at, disposition === 'inline' ? 'FileResponse(..., content_disposition_type="inline"): served inline' : 'FileResponse(...) without filename=: served inline, type taken from the path'));
+      }
+      return out;
+    },
+  },
+  {
     id: 'FR-T01/starlette-response', rule: 'FR-T01', kinds: ['python'],
     run(file) {
       const t = prep(file); const out = [];
-      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t) || /attachment|nosniff/i.test(t)) return out;
-      for (const { at, args } of calls(t, 'FileResponse')) {
-        if (pyKw(args, 'filename') !== undefined || pyKw(args, 'content_disposition_type') !== undefined) continue;
-        if (pySafeLiteralType(pyKw(args, 'media_type'))) continue;
-        out.push(hit(t, at, 'FileResponse(...) without filename=: served inline, type taken from the path'));
-      }
+      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
       for (const name of ['Response', 'StreamingResponse']) for (const { at, args } of calls(t, name)) {
         const v = pyKw(args, 'media_type');
         if (v !== undefined && !/^\s*['"]/.test(v)) out.push(hit(t, at, `${name}(..., media_type=${v.trim()}) with no Content-Disposition: attachment in this file`));
@@ -576,6 +594,12 @@ function pyMethod(args) {
 function pySafeLiteralType(v) {
   const m = v === undefined ? null : /^\s*['"]([^'"]+)['"]\s*$/.exec(v);
   return !!m && !/html|svg|xml|javascript|ecmascript/i.test(m[1]);
+}
+// The file sets Content-Disposition: attachment or nosniff itself. The keyword arguments that do it
+// per call (as_attachment=, content_disposition_type=) are judged per call, not here, so one download
+// served as an attachment does not hide another served inline in the same file.
+function pyFileSaysAttachment(t) {
+  return /attachment|nosniff/i.test(t.replace(/\bas_attachment\s*=\s*\w+/g, '').replace(/\bcontent_disposition_type\s*=\s*['"]\w+['"]/g, ''));
 }
 function pyHandlesFiles(t) {
   return /(default_storage|\bstorages?\b|FileField|ImageField|UploadFile|request\.FILES|get_object|download_file|download_fileobj|\bbucket\b|MEDIA_ROOT|\.file\.open\(|\.open\(\s*['"]rb['"]\s*\)|upload)/i.test(t);

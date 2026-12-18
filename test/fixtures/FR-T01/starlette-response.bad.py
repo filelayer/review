@@ -1,14 +1,9 @@
 import boto3
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 
 app = FastAPI()
 s3 = boto3.client("s3")
-
-
-@app.get("/files/{name}")
-def get_file(name: str):
-    return FileResponse(f"uploads/{name}")
 
 
 @app.get("/objects/{key}")
