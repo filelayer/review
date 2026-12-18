@@ -85,3 +85,62 @@ export function blankStrings(src) {
   }
   return out;
 }
+
+/**
+ * Python: comments blanked, and the contents of triple-quoted strings (docstrings) blanked too, so
+ * an example in a docstring is not read as code. Single-line strings are kept, since settings live
+ * in them. Same length, newlines kept.
+ */
+export function blankPyComments(src) {
+  let out = ''; let i = 0; let q = null;
+  while (i < src.length) {
+    const c = src[i];
+    if (q) {
+      if (q.length === 3) {
+        if (src.startsWith(q, i)) { out += q; i += 3; q = null; continue; }
+        if (c === '\\') { out += src[i + 1] === '\n' ? ' \n' : '  '; i += 2; continue; }
+        out += c === '\n' ? '\n' : ' '; i++; continue;
+      }
+      out += c;
+      if (c === '\\') { out += src[i + 1] ?? ''; i += 2; continue; }
+      if (c === q || c === '\n') q = null;
+      i++; continue;
+    }
+    if ((c === '"' || c === "'") && src.startsWith(c.repeat(3), i)) { q = c.repeat(3); out += q; i += 3; continue; }
+    if (c === '"' || c === "'") { q = c; out += c; i++; continue; }
+    if (c === '#') { while (i < src.length && src[i] !== '\n') { out += ' '; i++; } continue; }
+    out += c; i++;
+  }
+  return out;
+}
+
+/** Python names bound to a number in the same file: TTL = 60 * 60 * 24, or TTL: int = 3600. */
+export function pyNumericConsts(text) {
+  const consts = {};
+  for (const m of text.matchAll(/^[ \t]*([A-Za-z_]\w*)\s*(?::\s*int\s*)?=\s*([\d_\s*+()A-Za-z]+?)\s*$/gm)) consts[m[1]] = m[2];
+  return consts;
+}
+
+/**
+ * Seconds in a Python duration expression: a number or a product (via evalNumber), or
+ * timedelta(days=.., hours=.., minutes=.., seconds=.., weeks=..) optionally wrapped in
+ * int(... .total_seconds()). Anything else is unknown (null), and an unknown never raises.
+ */
+export function pySeconds(expr, consts = {}) {
+  let e = String(expr).trim();
+  const wrapped = /^int\(\s*([\s\S]*)\.total_seconds\(\)\s*\)$/.exec(e) ?? /^([\s\S]*)\.total_seconds\(\)$/.exec(e);
+  if (wrapped) e = wrapped[1].trim();
+  const td = /^(?:datetime\.)?timedelta\(([^()]*)\)$/.exec(e);
+  if (td) {
+    const unit = { weeks: 604800, days: 86400, hours: 3600, minutes: 60, seconds: 1 };
+    let total = 0;
+    for (const part of td[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+      const kv = /^(weeks|days|hours|minutes|seconds)\s*=\s*(.+)$/.exec(part);
+      const n = kv ? evalNumber(kv[2], consts) : null;
+      if (n === null) return null;
+      total += n * unit[kv[1]];
+    }
+    return total;
+  }
+  return evalNumber(e, consts);
+}

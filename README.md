@@ -11,7 +11,7 @@ It needs Node 22 or later and installs nothing else. Scan a folder:
 
     npx @filelayer/review [dir] [--format text|json|sarif|markdown] [--fail-on high|medium|low|none]
 
-It reads JavaScript and TypeScript, Terraform, CloudFormation and JSON policy and
+It reads JavaScript and TypeScript, Python, Terraform, CloudFormation and JSON policy and
 CORS files, Supabase SQL migrations and Firebase storage rules. Other languages are
 listed as not analysed. Findings read from code are marked suspected and say what
 they depend on; confirmed means a literal setting says so.

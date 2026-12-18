@@ -36,9 +36,16 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **Detectors are lexical.** They do not follow variables or calls across files, and they never load
   the project's own parser or code. That keeps the reviewer from running code it reviews and lets it
   run with no install, at the cost of missing indirect cases.
-- **Only these are read by `scan`:** JavaScript and TypeScript, Terraform, CloudFormation and JSON
-  policy and CORS files, Supabase SQL migrations and Firebase storage rules. Other languages are
+- **Only these are read by `scan`:** JavaScript and TypeScript, Python, Terraform, CloudFormation and
+  JSON policy and CORS files, Supabase SQL migrations and Firebase storage rules. Other languages are
   listed as not analysed.
+- **In Python, `scan` raises only four rules:** FR-U01 and FR-U03 on boto3 presigned URLs and posts,
+  FR-B03 on boto3 public ACLs and django-storages settings, and FR-T01 on Django, FastAPI and
+  Starlette file responses and on `StaticFiles` or `serve` over an upload folder. Not read in Python
+  yet: a content type taken from the client (FR-U04), a workspace taken from the request (FR-A04), a
+  role granted by default (FR-A05), guessable tokens (FR-L03), CORS in code (FR-C02), Flask
+  `send_file`, and the google-cloud-storage and azure-storage-blob libraries. The skill still reads
+  those by hand. A lifetime or ACL set from settings or the environment is never judged.
 
 ## Privacy kept, coverage given up
 

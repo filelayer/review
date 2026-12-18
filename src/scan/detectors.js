@@ -3,7 +3,7 @@
 // has to argue with costs more than one it does not raise. Every detector has a bad and a good
 // fixture under test/fixtures/<rule>/, and tools/check-mutation.mjs removes each detector in turn
 // and requires its bad fixture to stop raising the rule.
-import { blankStrings, blankJsComments, blankHashComments, blankSqlComments, lineAt, balanced, evalNumber, numericConsts } from './text.js';
+import { blankStrings, blankJsComments, blankHashComments, blankSqlComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, evalNumber, numericConsts } from './text.js';
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -17,6 +17,7 @@ function prep(file) {
   if (!prepared.has(file)) {
     const t = file.kind === 'js' ? blankJsComments(file.text)
       : file.kind === 'sql' ? blankSqlComments(file.text)
+      : file.kind === 'python' ? blankPyComments(file.text)
       : file.kind === 'terraform' || file.kind === 'yaml' || file.kind === 'firebase' ? blankHashComments(file.text)
       : file.text;
     prepared.set(file, t);
@@ -410,6 +411,122 @@ export const DETECTORS = [
       return out;
     },
   },
+  // Python (boto3, django-storages, Django, FastAPI and Starlette). Same rules as above, read the
+  // same lexical way: a value the detector cannot work out (a variable from elsewhere, settings.X)
+  // never raises.
+  {
+    id: 'FR-U01/boto3-presign', rule: 'FR-U01', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const consts = pyNumericConsts(t); const out = [];
+      for (const { at, args } of calls(t, 'generate_presigned_url')) {
+        if (pyMethod(args) !== 'get_object') continue;
+        const e = pyKw(args, 'ExpiresIn');
+        const s = e === undefined ? null : pySeconds(e, consts);
+        if (s !== null && s > ONE_HOUR) out.push(hit(t, at, `generate_presigned_url('get_object', ExpiresIn=${e.trim()}) = ${s} s`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-U03/boto3-presigned-post', rule: 'FR-U03', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const { at, args } of calls(t, 'generate_presigned_post')) {
+        if (!/content-length-range/.test(args)) out.push(hit(t, at, 'generate_presigned_post without a content-length-range condition'));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-U03/boto3-presigned-put', rule: 'FR-U03', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const { at, args } of calls(t, 'generate_presigned_url')) {
+        if (pyMethod(args) !== 'put_object') continue;
+        const params = pyKw(args, 'Params')?.trim();
+        if (!params || !params.startsWith('{')) continue; // built elsewhere: unknown, not raised
+        if (!/['"]ContentLength['"]/.test(params)) out.push(hit(t, at, "generate_presigned_url('put_object', Params={...}) without ContentLength"));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-B03/boto3-acl', rule: 'FR-B03', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/\bACL['"]?\s*[:=]\s*['"](public-read|public-read-write)['"]/g)) {
+        if (/\b(create_bucket|put_bucket_acl)\s*\([^)]*$/.test(t.slice(Math.max(0, m.index - 300), m.index))) continue; // a bucket ACL, not objects
+        out.push(hit(t, m.index, m[0]));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-B03/django-storages-acl', rule: 'FR-B03', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const m of t.matchAll(/\b(AWS_DEFAULT_ACL|GS_DEFAULT_ACL|default_acl)['"]?\s*[:=]\s*['"](public-read|public-read-write|publicRead)['"]/g)) out.push(hit(t, m.index, `${m[0]}: every file this storage writes is public`));
+      return out;
+    },
+  },
+  {
+    id: 'FR-T01/django-file-response', rule: 'FR-T01', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t) || /attachment|nosniff/i.test(t)) return out;
+      for (const { at, args } of calls(t, 'FileResponse')) {
+        if (/\bas_attachment\s*=\s*True\b/.test(args)) continue;
+        if (pySafeLiteralType(pyKw(args, 'content_type'))) continue;
+        out.push(hit(t, at, 'FileResponse(...) without as_attachment=True: served inline, type taken from the stored name'));
+      }
+      for (const name of ['HttpResponse', 'StreamingHttpResponse']) for (const { at, args } of calls(t, name)) {
+        const v = pyKw(args, 'content_type');
+        if (v !== undefined && !/^\s*['"]/.test(v)) out.push(hit(t, at, `${name}(..., content_type=${v.trim()}) with no Content-Disposition: attachment in this file`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-T01/django-media-serve', rule: 'FR-T01', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/django\.views\.static|\bimport\s+serve\b|\bserve\b/.test(t)) return out;
+      for (const m of t.matchAll(/['"]?document_root['"]?\s*[:=]\s*settings\.MEDIA_ROOT/g)) {
+        if (/\bstatic\s*\([^)]*$/.test(t.slice(Math.max(0, m.index - 200), m.index))) continue; // static() serves nothing outside DEBUG
+        if (pyUnderDebug(t, m.index)) continue;
+        out.push(hit(t, m.index, 'django.views.static.serve over MEDIA_ROOT: uploads served inline from the app\'s origin'));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-T01/starlette-response', rule: 'FR-T01', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t) || /attachment|nosniff/i.test(t)) return out;
+      for (const { at, args } of calls(t, 'FileResponse')) {
+        if (pyKw(args, 'filename') !== undefined || pyKw(args, 'content_disposition_type') !== undefined) continue;
+        if (pySafeLiteralType(pyKw(args, 'media_type'))) continue;
+        out.push(hit(t, at, 'FileResponse(...) without filename=: served inline, type taken from the path'));
+      }
+      for (const name of ['Response', 'StreamingResponse']) for (const { at, args } of calls(t, name)) {
+        const v = pyKw(args, 'media_type');
+        if (v !== undefined && !/^\s*['"]/.test(v)) out.push(hit(t, at, `${name}(..., media_type=${v.trim()}) with no Content-Disposition: attachment in this file`));
+      }
+      return out;
+    },
+  },
+  {
+    id: 'FR-T01/starlette-static-uploads', rule: 'FR-T01', kinds: ['python'],
+    run(file) {
+      const t = prep(file); const out = [];
+      for (const { at, args } of calls(t, 'StaticFiles')) {
+        const d = pyKw(args, 'directory') ?? splitTop(args)[0];
+        if (d && /upload|media|user[_-]?files|attachments/i.test(d)) out.push(hit(t, at, `StaticFiles(directory=${d.trim()}): uploads served inline from the app's origin`));
+      }
+      return out;
+    },
+  },
 ];
 
 // The value after "name =" or "name:", up to the end of the statement, the next property or
@@ -443,6 +560,36 @@ function projectFunctionCalls(cond) {
     if (n.startsWith('storage.')) return false;
     return !PG_FUNCTIONS.has(n) && !PG_PREFIX.test(n);
   });
+}
+
+// Python helpers. A keyword argument's text, or undefined.
+function pyKw(args, name) {
+  for (const p of splitTop(args)) { const m = new RegExp(`^\\s*${name}\\s*=(?!=)([\\s\\S]*)$`).exec(p); if (m) return m[1]; }
+  return undefined;
+}
+// The boto3 client method: the first positional string or ClientMethod=.
+function pyMethod(args) {
+  const first = splitTop(args)[0] ?? '';
+  return (/^\s*['"](\w+)['"]\s*$/.exec(first) ?? /^\s*['"](\w+)['"]/.exec(pyKw(args, 'ClientMethod') ?? ''))?.[1];
+}
+// A fixed type that cannot run in a browser.
+function pySafeLiteralType(v) {
+  const m = v === undefined ? null : /^\s*['"]([^'"]+)['"]\s*$/.exec(v);
+  return !!m && !/html|svg|xml|javascript|ecmascript/i.test(m[1]);
+}
+function pyHandlesFiles(t) {
+  return /(default_storage|\bstorages?\b|FileField|ImageField|UploadFile|request\.FILES|get_object|download_file|download_fileobj|\bbucket\b|MEDIA_ROOT|\.file\.open\(|\.open\(\s*['"]rb['"]\s*\)|upload)/i.test(t);
+}
+// True when the line at `offset` sits under an `if settings.DEBUG:` block (by indentation).
+function pyUnderDebug(t, offset) {
+  const lines = t.slice(0, offset).split('\n');
+  let indent = /^\s*/.exec(lines[lines.length - 1])[0].length;
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const l = lines[i]; if (!l.trim()) continue;
+    const ind = /^\s*/.exec(l)[0].length;
+    if (ind < indent) { if (/^\s*if\s+(settings\.)?DEBUG\s*:/.test(l)) return true; indent = ind; if (ind === 0) return false; }
+  }
+  return false;
 }
 
 function handlesFiles(t) {

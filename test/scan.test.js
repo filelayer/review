@@ -53,10 +53,10 @@ test('secret files are never opened, other languages are reported as not analyse
   try {
     writeFileSync(join(dir, '.env.local'), "ACL: 'public-read'\n");
     mkdirSync(join(dir, 'node_modules')); writeFileSync(join(dir, 'node_modules', 'x.js'), "x({ACL: 'public-read'})");
-    writeFileSync(join(dir, 'app.py'), 'print(1)');
+    writeFileSync(join(dir, 'app.rb'), 'puts 1');
     const r = scan(dir, { ignores: [] });
     assert.equal(r.findings.length, 0);
-    assert.ok(r.notChecked.some((n) => /1 Python files/.test(n.what)));
+    assert.ok(r.notChecked.some((n) => /1 Ruby files/.test(n.what)));
     assert.ok(r.notChecked.some((n) => /secret or credential/.test(n.what)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -157,5 +157,16 @@ test('N205: a header a person wrote is not a generated mark; tool marks are; ove
     const r = scan(dir, { ignores: [] });
     const nc = r.notChecked.find((n) => /generated or minified/.test(n.what));
     assert.match(nc.what, /^23 generated or minified code files: __generated__\/q00\.js, .*__generated__\/q19\.js and 3 more$/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Python files are read by scan, and listed as read, not as not analysed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-py-'));
+  try {
+    writeFileSync(join(dir, 'storage.py'), "s3.put_object(Bucket='b', Key='k', Body=b'', ACL='public-read')\n");
+    const r = scan(dir, { ignores: [] });
+    assert.deepEqual(r.findings.map((f) => `${f.rule} ${f.file}:${f.line}`), ['FR-B03 storage.py:1']);
+    assert.ok(r.checked.some((c) => /\(python\)/.test(c)), r.checked.join(' | '));
+    assert.ok(!r.notChecked.some((n) => /Python/.test(n.what)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
