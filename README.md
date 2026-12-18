@@ -34,7 +34,7 @@ or `REVIEW_PROVE_ORIGINS`: a config file never decides where your sessions go. T
 
 Paste one URL per line, then Ctrl-D. It reads them offline, removes signatures and
 session tokens before parsing, and never prints a URL back: each finding names the URL's
-host (which carries the bucket or storage account name), never its path, key or signature.
+host (which may carry the bucket or storage account name), never its path, key or signature.
 It reports how long each lives, whether a long-term key signed it, whether it renders
 inline in a browser and whether an upload URL bounds its size.
 
