@@ -139,3 +139,12 @@ test('Azure with a start time counts from it, not from now: signed 2 h ago, 30 m
   assert.deepEqual(r.findings.map((f) => f.rule), ['FR-U01']);
   assert.match(r.findings[0].evidence, /valid for 2\.5 hours from its start time/);
 });
+
+test('N202: Azure add-only and create-only SAS are uploads (FR-U03); a SAS of exactly one hour from st is not FR-U01', () => {
+  const base = `st=2026-12-17T10:00:00Z&se=2026-12-17T10:30:00Z&${USER_DELEGATION}`;
+  assert.deepEqual(rules([az(`${base}&sp=a`)]), ['FR-U03']);
+  assert.deepEqual(rules([az(`${base}&sp=c`)]), ['FR-U03']);
+  assert.deepEqual(rules([az(`st=2026-12-17T10:00:00Z&se=2026-12-17T11:00:00Z&sp=r&${USER_DELEGATION}`)]), []);
+  assert.deepEqual(rules([az(`st=2026-12-17T10:00:00Z&se=2026-12-17T11:00:01Z&sp=r&${USER_DELEGATION}`)]), ['FR-U01']);
+  assert.deepEqual(rules([gcs4({ alg: 'goog4-hmac-sha256', cred: 'GOOG1EXAMPLEHMACACCESSID' })]), ['FR-U05']);
+});
