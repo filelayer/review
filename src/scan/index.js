@@ -40,6 +40,7 @@ export function scan(dir, options = {}) {
     for (const d of detectors) {
       if (!d.kinds.includes(file.kind)) continue;
       for (const h of d.run(file)) {
+        if (h.notChecked) { report.notChecked.push({ what: `${d.rule} at ${file.rel}:${h.line}`, reason: h.notChecked }); continue; }
         const ign = ignores.find((e) => e.rule === d.rule && (!e.path || file.rel === e.path || file.rel.startsWith(e.path.replace(/\/?$/, '/'))) && (!e.until || e.until >= today));
         if (ign) { report.suppressed.push({ rule: d.rule, file: file.rel, line: h.line, reason: ign.reason }); continue; }
         if (report.findings.some((f) => f.rule === d.rule && f.file === file.rel && f.line === h.line)) continue;
@@ -54,6 +55,7 @@ export function scan(dir, options = {}) {
   report.checked.push(`${files.length} files (${kinds.join(', ') || 'none'})`, `static rules ${staticRules.join(' ')}`);
   for (const [lang, n] of Object.entries(stats.notAnalysed)) report.notChecked.push({ what: `${n} ${lang} files`, reason: 'this language is not analysed yet' });
   if (stats.tooLarge) report.notChecked.push({ what: `${stats.tooLarge} files over 1 MB`, reason: 'skipped' });
+  if (stats.notWrittenHere) report.notChecked.push({ what: `${stats.notWrittenHere} generated or minified code files`, reason: 'not written in this project (in a generated/ or .prisma/ folder, a generated header, or minified lines); skipped' });
   if (stats.secretSkipped) report.notChecked.push({ what: `${stats.secretSkipped} secret or credential files`, reason: 'never opened' });
   report.notChecked.push({ what: 'who can read or write whose files in route code (FR-A01, FR-A02, FR-A03), link expiry and revocation (FR-L01, FR-L02)', reason: 'needs reading the code as a reviewer: run the file-review skill in your coding agent' });
   report.notChecked.push({ what: 'the running app', reason: 'run prove with two real sessions' });

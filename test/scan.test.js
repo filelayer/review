@@ -88,3 +88,56 @@ test('CLI: exit 1 on a finding at or above --fail-on, 0 below it, 2 on a usage e
   assert.equal(sarif.version, '2.1.0'); assert.ok(sarif.runs[0].results.length >= 3);
   await assert.rejects(main([dir, '--format', 'xml'], s), /--format/);
 });
+
+test('generated and minified code is skipped, counted and named as not checked; hand-written code is read', async () => {
+  const { notWrittenHere } = await import('../src/scan/walk.js');
+  const { readFileSync } = await import('node:fs');
+  const fx = (n) => readFileSync(join(FIXTURES, 'FR-L03', n), 'utf8');
+  assert.equal(notWrittenHere(fx('generated-runtime.good.js')), 'generated');
+  assert.equal(notWrittenHere(fx('minified-runtime.good.js')), 'minified');
+  assert.equal(notWrittenHere(fx('weak-random.bad.ts')), null);
+  assert.equal(notWrittenHere('const a = 1;\n'.repeat(50) + `const long = "${'x'.repeat(1200)}";\n`), null); // one long line in a normal file
+  const dir = mkdtempSync(join(tmpdir(), 'review-gen-'));
+  try {
+    writeFileSync(join(dir, 'gen.js'), fx('generated-runtime.good.js'));
+    writeFileSync(join(dir, 'min.js'), fx('minified-runtime.good.js'));
+    writeFileSync(join(dir, 'share.ts'), fx('weak-random.bad.ts'));
+    const r = scan(dir, { ignores: [] });
+    assert.deepEqual(r.findings.map((f) => `${f.rule} ${f.file}`), ['FR-L03 share.ts']);
+    assert.ok(r.notChecked.some((n) => n.what === '2 generated or minified code files'), JSON.stringify(r.notChecked));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('N203: code in a generated/ or .prisma/ folder is skipped and counted even when it looks hand-written', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-gendir-'));
+  const plain = "export function c() {\n  const code = Math.random().toString(36).slice(2);\n  return code;\n}\n";
+  try {
+    mkdirSync(join(dir, 'src', 'generated', 'prisma', 'runtime'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'generated', 'prisma', 'runtime', 'client.js'), plain);
+    mkdirSync(join(dir, '.prisma', 'client'), { recursive: true });
+    writeFileSync(join(dir, '.prisma', 'client', 'index.js'), plain);
+    writeFileSync(join(dir, 'src', 'share.js'), plain);
+    const r = scan(dir, { ignores: [] });
+    assert.deepEqual(r.findings.map((f) => `${f.rule} ${f.file}:${f.line}`), ['FR-L03 src/share.js:2']);
+    assert.ok(r.notChecked.some((n) => n.what === '2 generated or minified code files'), JSON.stringify(r.notChecked));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('N204: a storage policy that relies on a project function is not checked, named; built-ins alone still raise; auth.uid() passed in counts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-b05-'));
+  try {
+    writeFileSync(join(dir, 'policies.sql'), [
+      "create policy \"by function\" on storage.objects for select to authenticated",
+      "using (bucket_id = 'files' and public.is_workspace_member(public.workspace_of_object(name)));",
+      "create policy \"built-ins only\" on storage.objects for select to authenticated",
+      "using (lower(bucket_id) = 'files');",
+      "create policy \"uid passed in\" on storage.objects for select to authenticated",
+      "using (is_member(auth.uid(), (storage.foldername(name))[1]));",
+    ].join('\n'));
+    const r = scan(dir, { ignores: [] });
+    assert.deepEqual(r.findings.map((f) => `${f.rule} ${f.line}`), ['FR-B05 3']);
+    const nc = r.notChecked.filter((n) => /^FR-B05 at policies\.sql:1$/.test(n.what));
+    assert.equal(nc.length, 1, JSON.stringify(r.notChecked));
+    assert.match(nc[0].reason, /public\.is_workspace_member, public\.workspace_of_object/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

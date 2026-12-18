@@ -18,3 +18,7 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - `url -`: signed URLs pasted on standard input, read offline with signatures removed first.
 - Agent Skill `file-review` (`skill install`, `skill print`) and an MCP server over stdio (`mcp`).
 - GitHub Action (`action.yml`): scan, upload SARIF to code scanning, summary in the job.
+- From the first cold measurement (40 projects, none seen by the builder): generated and minified
+  code is skipped and listed as not checked (it raised every FR-L03, all false, in projects with a
+  generated Prisma client); FR-L03 reads only the value assigned to the name; a storage policy that
+  relies on a function of the project is listed as not checked instead of raising FR-B05.

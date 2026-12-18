@@ -232,6 +232,10 @@ export const DETECTORS = [
         if (/\bto\s+(service_role|postgres)\b/i.test(s)) continue;
         if (!/\b(using|with\s+check)\s*\(/i.test(s)) continue;
         if (/auth\.(uid|jwt)\s*\(|auth\.role\s*\(\)\s*=\s*'service_role'|owner(_id)?\s*=|foldername|current_setting|exists\s*\(/i.test(s)) continue;
+        // A function of the project (is_workspace_member(...)) may check the user inside its body,
+        // which scan does not read: not raised (cold measurement of 0.1.0, 18 Dec).
+        const fns = projectFunctionCalls(s.slice(s.search(/\b(using|with\s+check)\s*\(/i)));
+        if (fns.length) { out.push(hit(t, m.index, `policy on storage.objects depends on ${[...new Set(fns)].join(', ')}`, { notChecked: `whether it checks the user depends on ${[...new Set(fns)].join(', ')}, whose body scan does not read` })); continue; }
         const forWhat = /\bfor\s+(select|insert|update|delete|all)\b/i.exec(s)?.[1] ?? 'all';
         out.push(hit(t, m.index, `policy on storage.objects for ${forWhat.toLowerCase()} checks no user: ${cut(s, 90)}`));
       }
@@ -331,8 +335,11 @@ export const DETECTORS = [
       const t = prep(file); const out = [];
       const lines = t.split('\n');
       lines.forEach((l, i) => {
-        if (!/\b(token|share|link|slug|secret|access[_-]?key|invite|code)\w*\s*[:=]/i.test(l)) return;
-        if (/Math\.random\(\)|Date\.now\(\)\.toString\(\s*(16|32|36)\s*\)/.test(l)) out.push({ line: i + 1, evidence: cut(l) });
+        // The guessable source must be in the value assigned to the name, not anywhere on the line.
+        for (const m of l.matchAll(/\b(token|share|link|slug|secret|access[_-]?key|invite|code)\w*\s*[:=](?!=)/gi)) {
+          const value = assignedValue(l.slice(m.index + m[0].length)).slice(0, 160);
+          if (/Math\.random\(\)|Date\.now\(\)\.toString\(\s*(16|32|36)\s*\)/.test(value)) { out.push({ line: i + 1, evidence: cut(l) }); break; }
+        }
       });
       return out;
     },
@@ -404,6 +411,28 @@ export const DETECTORS = [
     },
   },
 ];
+
+// The value after "name =" or "name:", up to the end of the statement, the next property or
+// argument, or a parenthesis that closes one opened before it (a TypeScript annotation such as
+// "(code: string)" ends there, and the function body after it is not its value).
+function assignedValue(rest) {
+  let depth = 0; let q = null;
+  for (let i = 0; i < rest.length; i++) {
+    const c = rest[i];
+    if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
+    if (c === '"' || c === "'" || c === '`') { q = c; continue; }
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') { if (depth === 0) return rest.slice(0, i); depth--; }
+    else if (depth === 0 && (c === ';' || c === ',' || c === '}' || c === '{')) return rest.slice(0, i);
+  }
+  return rest;
+}
+
+// Calls in a policy condition to functions that are not SQL built-ins or storage helpers.
+const SQL_BUILTINS = new Set(['using', 'check', 'and', 'or', 'not', 'in', 'any', 'all', 'array', 'coalesce', 'nullif', 'lower', 'upper', 'trim', 'length', 'left', 'right', 'substring', 'split_part', 'position', 'cast', 'now', 'array_length', 'cardinality', 'regexp_match', 'regexp_replace', 'starts_with', 'storage.filename', 'storage.extension', 'storage.foldername']);
+function projectFunctionCalls(cond) {
+  return [...cond.matchAll(/(?<![\w."])([a-z_]\w*(?:\.[a-z_]\w*)?)\s*\(/gi)].map((m) => m[1].toLowerCase()).filter((n) => !SQL_BUILTINS.has(n));
+}
 
 function handlesFiles(t) {
   return /(GetObjectCommand|PutObjectCommand|DeleteObjectCommand|getSignedUrl|createPresignedPost|\.storage\.from\(|@vercel\/blob|uploadthing|\.bucket\(|createReadStream|formData\(\)|multer|busboy|formidable)/.test(t);
