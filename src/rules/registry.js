@@ -150,7 +150,7 @@ export const RULES = [
     title: 'A signed URL was signed with a long-term access key',
     why: 'A signed URL cannot be revoked on its own. Taking it back means disabling the key, and with it every other URL signed with that key.',
     falsePositives: 'None for the key type: it is read from the URL. Whether that matters depends on how many URLs the key signs.',
-    fix: 'Sign URLs with temporary credentials from a role (for example AWS STS), an Azure user delegation key or a stored access policy, or a Google service account signing through IAM instead of an HMAC key, so one key does not stand behind every URL you have issued.',
+    fix: 'Sign URLs with temporary credentials from a role (for example AWS STS) or, on Azure, with a user delegation key, so one key does not stand behind every URL you have issued. On Azure you can also bind a service SAS to a stored access policy, which can be revoked without rotating the account key.',
   },
   {
     id: 'FR-U06', category: 'url', severity: 'low', detector: ['url'], claims: 'confirmed',

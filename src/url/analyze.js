@@ -61,7 +61,7 @@ export const URL_CHECKS = [
     id: 'gcs/hmac-key', rule: 'FR-U05', provider: 'Google Cloud Storage',
     run(ctx) {
       const alg = (ctx.p.get('x-goog-algorithm') ?? '').toUpperCase();
-      if (alg === 'GOOG4-HMAC-SHA256') ctx.find('FR-U05', 'signed with an HMAC key (GOOG4-HMAC-SHA256), a long-term key that only deleting or deactivating revokes');
+      if (alg === 'GOOG4-HMAC-SHA256') ctx.find('FR-U05', 'signed with an HMAC key (GOOG4-HMAC-SHA256), a long-term key; a URL it signed stays valid until it expires or the key is rotated or deleted');
       else ctx.notChecked('key type', 'signed with a service account (RSA): the URL does not say whether a downloaded key or IAM signing was used');
     },
   },

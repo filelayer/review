@@ -15,4 +15,4 @@ None for the key type: it is read from the URL. Whether that matters depends on 
 
 ## How to fix it
 
-Sign URLs with temporary credentials from a role (for example AWS STS), an Azure user delegation key or a stored access policy, or a Google service account signing through IAM instead of an HMAC key, so one key does not stand behind every URL you have issued.
+Sign URLs with temporary credentials from a role (for example AWS STS) or, on Azure, with a user delegation key, so one key does not stand behind every URL you have issued. On Azure you can also bind a service SAS to a stored access policy, which can be revoked without rotating the account key.
