@@ -4,7 +4,9 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased
+## 0.1.0 (2026-12-18)
+
+First release.
 
 - `scan`: 25 static detectors over JavaScript and TypeScript, Terraform, CloudFormation, JSON
   policies and CORS, Supabase SQL and Firebase storage rules. Text, JSON, SARIF and Markdown.

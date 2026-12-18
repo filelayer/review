@@ -7,9 +7,7 @@ It looks at who can read or write whose files, buckets, signed and public URLs,
 link expiry and revocation, CORS, and content types served inline. With the app
 running, it proves cross-workspace reads with two real sessions.
 
-**Status: not released yet.** The commands below are the ones to run once
-`@filelayer/review` is on npm. Until then, from a checkout of this repository, write
-`node src/cli.js` where they say `npx @filelayer/review`. It needs Node 22 or later.
+It needs Node 22 or later and installs nothing else. Scan a folder:
 
     npx @filelayer/review [dir] [--format text|json|sarif|markdown] [--fail-on high|medium|low|none]
 
