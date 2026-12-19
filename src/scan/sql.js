@@ -113,6 +113,15 @@ function closes(mask, open) {
 }
 
 const LONGEST = 20_000;
+// A part that speaks of the user and of nothing else, with no value that picks one out: it is true for
+// anyone signed in. auth.jwt() ->> 'role' = 'authenticated', coalesce(auth.uid()::text, '') <> ''.
+const SQL_WORDS = new Set([...'is not null true false and or in like ilike select as from where distinct any all some array text uuid varchar json jsonb name int integer bigint boolean bool'.split(' ')]);
+function onlyTheUser(text) {
+  const rest = text.replace(/\bauth\s*\.\s*(?:uid|jwt|role|email)\s*\(\s*\)|\bcurrent_setting\s*\([^()]*\)/gi, ' ').replace(/->>?\s*'[^']*'/g, ' ');
+  if ([...rest.matchAll(/'([^']*)'/g)].some((m) => !/^(?:|authenticated|anon)$/i.test(m[1].trim()))) return false; // compared with one value
+  return [...rest.replace(/'[^']*'/g, ' ').matchAll(/[a-z_]\w*(\s*\()?/gi)].every((m) => SQL_WORDS.has(m[0].toLowerCase()) || (m[1] && PG_FUNCTIONS.has(m[0].replace(/\s*\($/, '').toLowerCase())));
+}
+
 // Does a condition tie the row to the user? 'tied', 'open', or {unknown: why}.
 function judge(text, mask, depth = 0) {
   if (depth > 20 || text.length > LONGEST) return { unknown: 'the condition is too long or too nested to read' };
@@ -137,7 +146,7 @@ function judge(text, mask, depth = 0) {
   }
   const ties = /\bauth\s*\.\s*(uid|jwt)\s*\(|\bcurrent_setting\s*\(|\bauth\s*\.\s*role\s*\(\s*\)\s*=\s*'service_role'|\bowner(_id)?\s*=/i.test(text);
   if (whole) return { unknown: 'it uses CASE' };
-  if (ties) return 'tied';
+  if (ties) return onlyTheUser(text) ? 'open' : 'tied';
   const calls = projectFunctionCalls(text);
   if (calls.length) return { unknown: calls.join(', '), calls };
   if (/\bfoldername\s*\(/i.test(text)) return { unknown: 'a folder name that is not the user\'s id' };

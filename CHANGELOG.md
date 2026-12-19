@@ -4,6 +4,17 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## 0.2.1
+
+- FR-B05 reports more conditions that only ask for someone signed in: the role in the token or in
+  `current_setting` compared with `authenticated`, `auth.uid()::text is not null`, and
+  `coalesce(auth.uid()::text, '') <> ''`.
+- FR-A04, FR-C02, FR-T01 and FR-U04 no longer report a function in JavaScript when every place in
+  the file that calls or wraps it has the check, nor a class whose decorator has it. They also read
+  Fastify's `addHook`.
+- A bucket policy written as escaped text in Terraform is listed as not checked.
+- `image/*` and similar text in JSX no longer hides the code after it.
+
 ## 0.2.0
 
 First release on npm.

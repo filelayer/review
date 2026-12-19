@@ -22,7 +22,7 @@ export function jsScopes(text, code, ends) {
     if (m[2]) name = /([\w$]+)\s*(?::[^=;]{0,150})?[=:]\s*(?:async\s*)?(?:<[^<>]*>\s*)?$/.exec(head)?.[1];
     else { name = /([\w$]+)\s*(?:<[^<>]*>)?\s*$/.exec(head)?.[1]; if (name && name !== 'function' && CONTROL.has(name)) continue; if (name === 'function') name = /([\w$]+)\s*[=:]\s*(?:async\s+)?function\s*$/.exec(head)?.[1]; }
     const up = parent.get(o); const route = up >= 0 && code[up] === '(' && ROUTE.test(code.slice(Math.max(0, up - 80), up));
-    if (name) start -= head.length - head.lastIndexOf(name); // from its name on
+    if (name) start = decorated(code, opener, start - head.length + head.lastIndexOf(name)); // from its name on, and its decorators
     if (name || route) units.push({ start, end: ends.get(o), name });
   }
   units.sort((a, b) => a.start - b.start); const unitStarts = units.map((u) => u.start);
@@ -32,14 +32,15 @@ export function jsScopes(text, code, ends) {
     if (ends.has(i)) { i = ends.get(i); continue; }
     if (code[i] === ';' || (code[i] === '\n' && /[\w$@([]/.test(code[i + 1] ?? ''))) starts.push(i + 1);
   }
+  for (let i = starts.length - 2; i >= 0; i--) if (/^\s*@/.test(code.slice(starts[i], starts[i] + 50))) starts.splice(i + 1, 1); // a decorator belongs to the class after it
   const index = (list, at) => { let lo = 0; let hi = list.length; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (list[mid] <= at) lo = mid; else hi = mid; } return lo; };
   const declared = new Map(); const declare = (n, from, to, method) => { if (!declared.has(n)) declared.set(n, []); declared.get(n).push({ from, to, method }); };
   const nameAt = new Map();
   starts.forEach((from, i) => { const m = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:const|let|var|function\s*\*?|class)\s+([\w$]+)/.exec(code.slice(from, from + 200)); if (m) { nameAt.set(from, m[1]); declare(m[1], from, starts[i + 1] ?? code.length); } });
   for (const u of units) if (u.name) declare(u.name, u.start, u.end + 1, true);
-  const applied = starts.map((from, i) => [from, starts[i + 1] ?? code.length]).filter(([from]) => /^\s*[\w$]+\s*\.\s*use\s*\(/.test(code.slice(from, from + 100)));
+  const applied = starts.map((from, i) => [from, starts[i + 1] ?? code.length]).filter(([from]) => /^\s*[\w$]+\s*\.\s*(?:use|addHook)\s*\(/.test(code.slice(from, from + 100)));
   const cache = new Map();
-  return (at, spend, { middleware = false } = {}) => {
+  const scopeAt = (at, spend, { middleware = false } = {}) => {
     const s = index(starts, at); const from = starts[s]; const to = starts[s + 1] ?? text.length;
     let first = index(unitStarts, from); while (first < units.length && units[first].start < from) first++;
     const near = []; for (let i = first; i < units.length && units[i].start < to; i++) near.push(units[i]);
@@ -60,8 +61,41 @@ export function jsScopes(text, code, ends) {
       parts.push(...next); last = next;
     }
     if (middleware) for (const [a, b] of applied) { if (!spend(b - a, at)) return null; parts.push(text.slice(a, b)); }
-    const all = spoken(parts); cache.set(key, all); return all;
+    const all = spoken(parts); all.units = around; cache.set(key, all); return all;
   };
+  // Where each function of the file is named, other than where it is declared.
+  let uses = null;
+  const usesOf = (name) => {
+    if (!uses) {
+      uses = new Map(); const names = new Set(units.map((u) => u.name).filter(Boolean)); const own = new Set(units.filter((u) => u.name).map((u) => code.indexOf(u.name, u.start)));
+      for (const m of code.matchAll(/(\.\s*)?(?<![\w$])([A-Za-z_$][\w$]*)/g)) { const at = m.index + m[0].length - m[2].length; if (names.has(m[2]) && !own.has(at) && !(m[1] && COMMON.has(m[2])) && !/(?:\bfunction\s*\*?|\b(?:const|let|var))\s*$/.test(code.slice(Math.max(0, at - 20), at))) { if (!uses.has(m[2])) uses.set(m[2], []); uses.get(m[2]).push(at); } }
+    }
+    return uses.get(name) ?? [];
+  };
+  // A pattern counts if the code at `at` says it, or if every place that calls or wraps its function does.
+  const says = (at, spend, options, re, depth = 0) => {
+    const own = scopeAt(at, spend, options); if (own === null) return null;
+    if (own(re) || depth === 3) return own(re);
+    for (const u of own.units) {
+      const list = u.name ? usesOf(u.name).filter((x) => x < u.start || x > u.end) : []; if (!list.length) continue;
+      let all = true;
+      for (const x of list) { if (!spend(20, at)) return null; const said = says(x, spend, options, re, depth + 1); if (said === null) return null; if (!said) { all = false; break; } }
+      if (all) return true;
+    }
+    return false;
+  };
+  return (at, spend, options) => { const own = scopeAt(at, spend, options); return own === null ? null : (re) => says(at, spend, options, re); };
+}
+
+// Back from a method's name over its modifiers and decorators.
+function decorated(code, opener, start) {
+  for (;;) {
+    let i = start - 1; while (i >= 0 && /\s/.test(code[i])) i--;
+    if (code[i] === ')' && opener.has(i)) i = opener.get(i) - 1;
+    const w = /(@?)([\w$.]+)$/.exec(code.slice(Math.max(0, i - 60), i + 1)); if (!w) return start;
+    if (!w[1] && !(code[i + 1] !== '(' && /^(?:public|private|protected|static|async|override)$/.test(w[2]))) return start;
+    start = i + 1 - w[0].length;
+  }
 }
 
 /** The same for Python, by indentation: the function (or method) that holds the line, what it names, the code outside functions and any middleware. */

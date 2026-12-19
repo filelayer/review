@@ -1,5 +1,12 @@
 // Small text helpers shared by the detectors. Comments are blanked (newlines kept, so line numbers
 // stay right); strings are kept, since settings live in them.
+// A /* in the visible text of JSX: image/*, or one stuck to a word with a closing tag before any */ on its line.
+function jsxText(src, i) {
+  if (!/\w/.test(src[i - 1] ?? '')) return false;
+  if (/\b(?:image|video|audio|text|application|font|model|multipart)$/i.test(src.slice(Math.max(0, i - 12), i))) return true;
+  const line = /^[^\n]{0,300}/.exec(src.slice(i + 2, i + 302))[0]; const tag = line.indexOf('</'); const close = line.indexOf('*/');
+  return tag >= 0 && (close < 0 || tag < close);
+}
 export const blankJsComments = (src) => lexJs(src).text;
 
 /**
@@ -9,6 +16,7 @@ export const blankJsComments = (src) => lexJs(src).text;
  */
 export function lexJs(src) {
   const text = []; const code = []; const ends = new Map(); const stack = []; let i = 0; let last = '';
+  const lastClose = src.lastIndexOf('*/') - 1; // after it, no comment closes: hide nothing
   const put = (from, to, t, c) => { const s = src.slice(from, to); const gone = () => s.replace(/[^\n]/g, ' '); text.push(t ? s : gone()); code.push(c ? s : gone()); };
   const template = () => { // from inside a template to its ` or its next ${
     const from = i;
@@ -19,8 +27,8 @@ export function lexJs(src) {
   };
   while (i < src.length) {
     const c = src[i]; const n = src[i + 1];
-    if (c === '/' && n === '/') { let e = src.indexOf('\n', i); if (e < 0) e = src.length; put(i, e, false, false); i = e; continue; }
-    if (c === '/' && n === '*') { let e = src.indexOf('*/', i + 2); e = e < 0 ? src.length : e + 2; put(i, e, false, false); i = e; continue; }
+    if (c === '/' && n === '/' && !/\b(?:https?|wss?|s3|gs|ftp):$/.test(src.slice(Math.max(0, i - 7), i))) { let e = src.indexOf('\n', i); if (e < 0) e = src.length; put(i, e, false, false); i = e; continue; }
+    if (c === '/' && n === '*' && i < lastClose && !jsxText(src, i)) { const e = src.indexOf('*/', i + 2) + 2; put(i, e, false, false); i = e; continue; }
     const inWord = c === "'" && /[A-Za-z]/.test(src[i - 1] ?? '') && !/\b(?:return|case|typeof|from|import|in|of|else|default|await|yield)$/.test(src.slice(Math.max(0, i - 8), i)); // Don't, in JSX text
     if ((c === '"' || c === "'") && !inWord) {
       let e = i + 1; while (e < src.length && src[e] !== c && src[e] !== '\n') e += src[e] === '\\' ? 2 : 1;

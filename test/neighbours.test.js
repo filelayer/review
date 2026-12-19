@@ -96,3 +96,30 @@ test('in Python too, an attachment set in one view does not speak for another', 
   const d = DETECTORS.find((x) => x.id === 'FR-T01/django-http-response');
   assert.deepEqual([good, good + bad + good, bad, helped].map((t) => verdict('python', head + t, d)), ['', 'R', 'R', '']);
 });
+
+test('a check in what calls or wraps a function counts if every one of them has it (N231)', () => {
+  const list = 'const ALLOWED_TYPES = ["image/png"];\n'; const check = 'if (!ALLOWED_TYPES.includes(req.body.type)) return;\n'; const sign = `async function sign(req) { ${put} return url; }\n`;
+  for (const [want, text] of [
+    ['', list + sign + route(`${check}await sign(req);`)], ['R', list + sign + route(`${check}await sign(req);`) + route('await sign(req);')], ['R', list + sign],
+    ['', `${list}${sign}async function store(req) { return sign(req); }\n${route(`${check}await store(req);`)}`],
+  ]) assert.equal(js('FR-U04/client-type', text), want, text);
+  const org = 'const org = req.query.workspaceId; createReadStream(org);';
+  for (const [want, text] of [
+    ['', `const handler = async (req, res) => { ${org} };\nexport default requireMember(handler);\n`], ['R', `const handler = async (req, res) => { ${org} };\nexport default withLogs(handler);\n`],
+    ['', `function getOrg(req) { return req.query.workspaceId; }\n${route('const o = getOrg(req); await requireMember(o); createReadStream(o);')}`],
+    ['R', `function getOrg(req) { return req.query.workspaceId; }\n${route('const o = getOrg(req); await requireMember(o);')}${route('createReadStream(getOrg(req));')}`],
+    ['', `fastify.addHook('preHandler', requireMember);\nfastify.get('/x', async (req) => { ${org} });\n`],
+    ['', `@UseGuards(MembershipGuard)\nexport class Files {\n  @Get()\n  async a(req) { ${org} }\n}\n`],
+    ['R', `@Controller('files')\nexport class Files {\n  @UseGuards(MembershipGuard)\n  @Get('a')\n  async a(req) { ${org} }\n  @Get('b')\n  async b(req) { ${org} }\n}\n`],
+  ]) assert.equal(js('FR-A04/request-workspace', text), want, text);
+  const cors = "function corsHeaders(req) {\n  return { 'Access-Control-Allow-Origin': req.headers.get('origin'),\n 'Access-Control-Allow-Credentials': 'true' };\n}\n";
+  assert.equal(js('FR-C02/reflected-header', `${cors}export function GET(req) { if (!ALLOWED_ORIGINS.includes(req.headers.get('origin'))) return; return corsHeaders(req); }\n`), '');
+  assert.equal(js('FR-C02/reflected-header', `${cors}export function GET(req) { return corsHeaders(req); }\n`), 'R');
+});
+
+test('a /* or a // in the visible text of JSX hides nothing, and a real comment still does (N232)', () => {
+  const bad = "await supabase.storage.createBucket('docs', { public: true });\n";
+  for (const before of ['<p>Only image/* files</p>;\n', '<p>src/* and lib/*</p>;\n', '<p>a/b/**</p>;\n', '<p>https://x.com</p>; ', '<p> /* </p>;\n']) assert.equal(js('FR-B04/supabase-js', `const a = ${before}${bad}${before.includes(' /* ') ? '' : '/* end */\n'}`), 'R', before);
+  for (const text of [`/* ${bad} */`, `const a = b/* ${bad} */;`, `x; // ${bad}`]) assert.equal(js('FR-B04/supabase-js', text), '', text);
+  assert.equal(verdict('terraform', 'policy = "{\\"Statement\\":[{\\"Effect\\":\\"Allow\\",\\n\\"Principal\\": {\\"AWS\\": \\"*\\"},\\"Action\\":\\"s3:GetObject\\"}]}"'), 'N');
+});

@@ -29,10 +29,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   from another file under a name scan does not know is not seen, so the finding may be wrong.
   Several handlers inside one object or call that scan does not recognise as routes are read as
   one.
-- **A check in the function that calls or wraps this one is not seen by FR-A04, FR-U04 and
-  FR-C02,** so the finding may have no cause. Examples: `export default requireMember(handler)`, a
-  helper whose caller makes the check, Fastify's `addHook`, a guard decorator on the class, or CORS
-  headers built by a function that is called only after looking at the list.
+- **A check in the function that calls or wraps this one counts only if every place in the same
+  file that names the function has it** (FR-A04, FR-U04, FR-C02 and FR-T01 in JavaScript). scan
+  does not look at whether the check runs before the call, nor at calls from other files: a
+  function exported and used elsewhere without the check is missed.
 - **FR-T01 from `scan` does not see headers set outside the app's code,** for example by a proxy or
   a CDN. In Python, `as_attachment=` and `content_disposition_type=` are judged call by call.
   `prove` confirms what the browser actually receives.
@@ -75,13 +75,12 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   is not the user's id; a query on another table that does not name the user; and `case`.
 - **A table without its schema (`on objects`) counts as `storage` only if the same file puts
   `storage` in `search_path`.**
-- **A bucket policy written as escaped text inside a Terraform string is missed in silence.**
-  FR-B01 does not read it (`policy = "{\"Statement\": ...}"`) and does not list it as not checked.
-  Policies in `jsonencode`, a heredoc or `aws_iam_policy_document` are read.
-- **A `/*` in the visible text of JSX hides code in silence.** In `<p>Only image/* files</p>`, scan
-  takes it for the start of a comment and reads nothing from there to the next `*/`, or to the end
-  of the file, and the report does not say so. Inside quotes, as in `accept="image/*"`, it is read
-  well.
+- **A bucket policy written as escaped text inside a JSON or Terraform string is listed as not
+  checked when it names everyone (`*`).** scan does not read it. Policies in `jsonencode`, a
+  heredoc or `aws_iam_policy_document` are read.
+- **A `/*` in the visible text of JSX can hide code in silence.** scan recognises `image/*` and
+  other file types, a `/*` stuck to a word with a closing tag after it on its line, and one that
+  nothing closes. Any other, with a `*/` later in the file, is taken for a comment up to there.
 - **Detectors are lexical.** They do not follow variables or calls across files, and they never load
   the project's own parser or code. That keeps the reviewer from running code it reviews and lets it
   run with no install, at the cost of missing indirect cases.

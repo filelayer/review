@@ -114,7 +114,7 @@ export function bucketPolicies(text, kind, spend) {
     if (st.effect === undefined) continue; // not a statement
     add(m.index, judge(st, s), `Effect Allow, ${m[0]} ${(st.principal ?? st.notPrincipal).replace(/\s+/g, ' ').trim()}, ${(st.action ?? st.notAction ?? '').replace(/\s+/g, ' ').trim()}`);
   }
-  if (kind === 'json') for (const m of text.matchAll(/\\"Principal\\"\s*:\s*(?:\\"\*|\{[^{}]{0,200}\\"\*)/g)) add(m.index, { unknown: 'it is written as text inside a JSON string, which scan does not read' }, 'Principal * in a policy written as text');
+  if (kind !== 'yaml') for (const m of text.matchAll(/\\"(?:Not)?Principal\\"(?:\s|\\n)*:(?:\s|\\n)*(?:\\"\*|\{[^{}]{0,200}\\"\*)/g)) add(m.index, { unknown: 'it is written as text inside a string, which scan does not read' }, 'Principal * in a policy written as text');
   if (kind === 'terraform') for (const m of text.matchAll(/\b(?:not_)?principals\s*\{/g)) { // data "aws_iam_policy_document"
     const h = holder(text, opens, m.index); if (h < 0 || seen.has(opens[h].at)) continue; seen.add(opens[h].at);
     const from = opens[h].at + 1; const to = opens[h].end; if (!spend(to - from, m.index)) break;

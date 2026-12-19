@@ -328,7 +328,7 @@ export const DETECTORS = [
       for (const m of t.matchAll(/['"]Access-Control-Allow-Origin['"]\s*[,:]\s*([^\n]+)/gi)) {
         if (/(headers\.get\(\s*['"]origin['"]\s*\)|headers\.origin|headers\[\s*['"]origin['"]\s*\]|\bget\(\s*['"]origin['"]\s*\))/i.test(m[1])) {
           const scope = speaksFor(file, m.index); if (scope === null) break;
-          if (!scope(ORIGIN_LIST)) out.push(hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`));
+          if (scope(ORIGIN_LIST) === false) out.push(hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`));
         }
       }
       return out;
@@ -361,7 +361,7 @@ export const DETECTORS = [
       const re = /(headers\.get\(\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\)|req\.headers\[\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\]|searchParams\.get\(\s*['"](workspace|org|organization|tenant|team)(_?id)?['"]\s*\)|req\.query\.(workspace|org|organization|tenant|team)(_?[iI]d)?\b|c\.req\.(header|query)\(\s*['"](x-)?(workspace|org|organization|tenant|team)[\w-]*['"]\s*\))/gi;
       for (const m of t.matchAll(re)) {
         const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
-        if (!scope(MEMBER_CHECK)) out.push(hit(t, m.index, `${m[0]} with no membership check in this route or what it uses`));
+        if (scope(MEMBER_CHECK) === false) out.push(hit(t, m.index, `${m[0]} with no membership check in this route or what it uses`));
       }
       return out;
     },
@@ -394,8 +394,8 @@ export const DETECTORS = [
       for (const m of t.matchAll(/\b(ContentType|ResponseContentType|contentType)\s*:\s*([^,}\n]+)/g)) {
         const v = m[2].trim();
         if (!REQUEST.test(v) && !fromBody.has(v)) continue;
-        const scope = speaksFor(file, m.index); if (scope === null) break;
-        if (!scope(TYPE_LIST)) out.push(hit(t, m.index, `${m[1]}: ${v} comes from the request`));
+        const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
+        if (scope(TYPE_LIST) === false) out.push(hit(t, m.index, `${m[1]}: ${v} comes from the request`));
       }
       return out;
     },
@@ -415,7 +415,7 @@ export const DETECTORS = [
         if (!/(new\s+(Next)?Response\s*\(|\.setHeader\s*\(|\.writeHead\s*\(|\bres\.(set|header|type)\s*\(|\bc\.header\s*\(|\breply\.(header|type)\s*\(|\b(res|response)\.headers\.set\s*\()/.test(before)) continue;
         if (/\bfetch\s*\(|method\s*:\s*['"](PUT|POST)['"]/.test(before.slice(-150))) continue;
         const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
-        if (!scope(SAYS_ATTACHMENT)) out.push(hit(t, m.index, `Content-Type: ${v} with no Content-Disposition: attachment in this route or what it uses`));
+        if (scope(SAYS_ATTACHMENT) === false) out.push(hit(t, m.index, `Content-Type: ${v} with no Content-Disposition: attachment in this route or what it uses`));
       }
       return out;
     },
