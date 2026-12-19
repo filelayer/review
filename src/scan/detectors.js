@@ -3,7 +3,7 @@
 // has to argue with costs more than one it does not raise. Every detector has a bad and a good
 // fixture under test/fixtures/<rule>/, and tools/check-mutation.mjs removes each detector in turn
 // and requires its bad fixture to stop raising the rule.
-import { blankStrings, blankJsComments, blankHashComments, blankSqlComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, evalNumber, numericConsts } from './text.js';
+import { blankStrings, blankJsComments, blankHashComments, blankSqlComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, closings, evalNumber, numericConsts } from './text.js';
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -25,11 +25,37 @@ function prep(file) {
   return prepared.get(file);
 }
 
+// How much text one detector may read in one file through nested or unclosed calls and blocks, where
+// each one contains all the next. Any real file stays far below. Past it the detector stops and scan
+// lists the file as not checked: never a time limit, so the result is the same on every machine (N221).
+let left = Infinity; let cutAt = null;
+const spend = (n, at) => { left -= n; if (left < 0) cutAt ??= at; return left >= 0; };
+/** Runs a detector's function over a file: its hits, and the line where it had to stop, or null. */
+export function runOn(run, file) {
+  left = Math.max(500_000, file.text.length * 4); cutAt = null;
+  const hits = run(file);
+  const cut = cutAt === null ? null : lineAt(prep(file), cutAt);
+  left = Infinity; cutAt = null;
+  return { hits, cut };
+}
+
 const codeOnly = new Map();
 function* calls(text, name) {
-  if (!codeOnly.has(text)) { if (codeOnly.size > 50) codeOnly.clear(); codeOnly.set(text, blankStrings(text)); }
-  const re = new RegExp(`\\b${name}\\s*\\(`, 'g');
-  for (const m of codeOnly.get(text).matchAll(re)) yield { at: m.index, args: balanced(text, m.index + m[0].length - 1) };
+  if (!codeOnly.has(text)) { if (codeOnly.size > 50) codeOnly.clear(); codeOnly.set(text, { code: blankStrings(text), ends: closings(text) }); }
+  const { code, ends } = codeOnly.get(text);
+  for (const m of code.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))) {
+    const open = m.index + m[0].length - 1; const end = ends.get(open) ?? text.length;
+    if (!spend(end - open, m.index)) return;
+    yield { at: m.index, args: text.slice(open + 1, end) };
+  }
+}
+// Every block whose header, up to its {, matches `re`.
+function* blocks(text, re) {
+  for (const m of text.matchAll(re)) {
+    const body = balanced(text, m.index + m[0].length - 1);
+    if (!spend(body.length, m.index)) return;
+    yield { m, body };
+  }
 }
 
 export const DETECTORS = [
@@ -126,14 +152,12 @@ export const DETECTORS = [
       // A statement is the smallest block holding Effect, Principal and Action.
       const re = /Principal["']?\s*[:=]\s*(?:"\*"|'\*'|\*|\{\s*"?AWS"?\s*[:=]\s*(?:"\*"|'\*'|\[\s*"\*"\s*\])\s*\})/g;
       for (const m of t.matchAll(re)) {
-        const start = Math.max(t.lastIndexOf('{', m.index), 0);
         const window = t.slice(Math.max(0, m.index - 400), m.index + 400);
         if (!/Allow/.test(window) || !/s3:(GetObject|\*)/.test(window)) continue;
         if (/Condition/.test(window)) continue; // a condition may limit it; left to a human
         out.push(hit(t, m.index, `Effect Allow, ${m[0]}, s3:GetObject`));
-        void start;
       }
-      for (const m of t.matchAll(/principals\s*\{[^}]*identifiers\s*=\s*\[\s*"\*"\s*\][^}]*\}/g)) {
+      for (const m of t.matchAll(/principals\s*\{[^{}]*identifiers\s*=\s*\[\s*"\*"\s*\]/g)) {
         const window = t.slice(Math.max(0, m.index - 600), m.index + 600);
         if (/s3:(GetObject|\*)/.test(window) && !/condition\s*\{/.test(window) && !/effect\s*=\s*"Deny"/.test(window)) out.push(hit(t, m.index, 'policy document principals identifiers ["*"] with s3:GetObject'));
       }
@@ -146,8 +170,7 @@ export const DETECTORS = [
     id: 'FR-B02/terraform', rule: 'FR-B02', kinds: ['terraform'],
     run(file) {
       const t = prep(file); const out = [];
-      for (const m of t.matchAll(/resource\s+"aws_s3_bucket_public_access_block"\s+"[^"]+"\s*\{/g)) {
-        const body = balanced(t, m.index + m[0].length - 1);
+      for (const { m, body } of blocks(t, /resource\s+"aws_s3_bucket_public_access_block"\s+"[^"]+"\s*\{/g)) {
         const off = /(block_public_acls|ignore_public_acls|block_public_policy|restrict_public_buckets)\s*=\s*false/.exec(body);
         if (off) out.push(hit(t, m.index + m[0].length + off.index, off[0]));
       }
@@ -182,13 +205,15 @@ export const DETECTORS = [
     id: 'FR-B04/supabase-sql', rule: 'FR-B04', kinds: ['sql'],
     run(file) {
       const t = prep(file); const out = [];
-      for (const m of t.matchAll(/insert\s+into\s+storage\.buckets\s*\(([^)]*)\)\s*values\s*([\s\S]*?);/gi)) {
+      for (const m of t.matchAll(/insert\s+into\s+storage\.buckets\s*\(([^()]*)\)\s*values([^;]*)(?:;|$)/gi)) {
         const cols = m[1].split(',').map((c) => c.trim().replace(/"/g, '').toLowerCase());
         const idx = cols.indexOf('public');
         if (idx < 0) continue;
-        for (const row of m[2].matchAll(/\(([^)]*)\)/g)) {
+        const rows = m.index + m[0].indexOf(')') + 1 + m[0].slice(m[0].indexOf(')') + 1).search(/values/i) + 6;
+        for (const row of m[2].matchAll(/\(([^)]*)(\)|$)/g)) {
+          if (!row[2]) continue;
           const vals = row[1].split(',').map((v) => v.trim().toLowerCase());
-          if (vals[idx] === 'true') out.push(hit(t, m.index + m[0].indexOf(row[0]), `insert into storage.buckets ... public = true (${cut(vals[cols.indexOf('id')] ?? vals[0], 40)})`));
+          if (vals[idx] === 'true') out.push(hit(t, rows + row.index, `insert into storage.buckets ... public = true (${cut(vals[cols.indexOf('id')] ?? vals[0], 40)})`));
         }
       }
       for (const m of t.matchAll(/update\s+storage\.buckets\s+set\s+public\s*=\s*true/gi)) out.push(hit(t, m.index, m[0]));
@@ -202,8 +227,7 @@ export const DETECTORS = [
       if (file.kind === 'js') {
         for (const m of t.matchAll(/\.makePublic\s*\(|predefinedAcl\s*:\s*['"]publicRead['"]/g)) out.push(hit(t, m.index, m[0]));
       } else {
-        for (const m of t.matchAll(/resource\s+"google_storage_bucket_iam_(member|binding)"\s+"[^"]+"\s*\{/g)) {
-          const body = balanced(t, m.index + m[0].length - 1);
+        for (const { m, body } of blocks(t, /resource\s+"google_storage_bucket_iam_(member|binding)"\s+"[^"]+"\s*\{/g)) {
           if (/"allUsers"|"allAuthenticatedUsers"/.test(body) && /objectViewer|legacyObjectReader|objectReader/.test(body)) out.push(hit(t, m.index, `google_storage_bucket_iam_${m[1]} grants allUsers object read`));
         }
       }
@@ -215,7 +239,7 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!/service\s+firebase\.storage/.test(t)) return out;
-      for (const m of t.matchAll(/allow\s+([a-z, ]+?)\s*(?::\s*if\s+true\s*)?;/g)) {
+      for (const m of t.matchAll(/allow\s+(?!\s)([a-z, ]{1,120}?)\s*(?::\s*if\s+true\s*)?;/g)) {
         if (/:\s*if\s+(?!true)/.test(m[0])) continue;
         if (/\b(read|get|list|write|create|update|delete)\b/.test(m[1])) out.push(hit(t, m.index, m[0]));
       }
@@ -228,7 +252,8 @@ export const DETECTORS = [
     id: 'FR-B05/supabase-policy', rule: 'FR-B05', kinds: ['sql'],
     run(file) {
       const t = prep(file); const out = [];
-      for (const m of t.matchAll(/create\s+policy\s+[\s\S]*?\bon\s+storage\.objects\b[\s\S]*?;/gi)) {
+      // CREATE POLICY name ON table, read to the end of that statement and no further.
+      for (const m of t.matchAll(/create\s+policy\s+(?:"[^"]*"|[^\s";]+)\s+on\s+storage\.objects\b[^;]*(?:;|$)/gi)) {
         const s = m[0];
         if (/\bto\s+(service_role|postgres)\b/i.test(s)) continue;
         if (!/\b(using|with\s+check)\s*\(/i.test(s)) continue;
@@ -248,10 +273,7 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!/service\s+firebase\.storage/.test(t)) return out;
-      for (const m of t.matchAll(/allow\s+[a-z, ]+:\s*if\s+([^;]+);/g)) {
-        const cond = m[1].trim();
-        if (/^request\.auth\s*!=\s*null$/.test(cond)) out.push(hit(t, m.index, m[0]));
-      }
+      for (const m of t.matchAll(/allow\s+(?!\s)[a-z, ]{1,120}:\s*if\s+request\.auth\s*!=\s*null\s*;/g)) out.push(hit(t, m.index, m[0]));
       return out;
     },
   },
@@ -261,9 +283,8 @@ export const DETECTORS = [
     id: 'FR-C01/terraform', rule: 'FR-C01', kinds: ['terraform'],
     run(file) {
       const t = prep(file); const out = [];
-      for (const m of t.matchAll(/cors_rule\s*\{/g)) {
-        const body = balanced(t, m.index + m[0].length - 1);
-        if (/allowed_origins\s*=\s*\[[^\]]*"\*"/.test(body) && /allowed_methods\s*=\s*\[[^\]]*"(PUT|POST|DELETE)"/.test(body)) out.push(hit(t, m.index, 'cors_rule allowed_origins ["*"] with a write method'));
+      for (const { m, body } of blocks(t, /cors_rule\s*\{/g)) {
+        if (/allowed_origins\s*=\s*\[[^\][]*"\*"/.test(body) && /allowed_methods\s*=\s*\[[^\][]*"(PUT|POST|DELETE)"/.test(body)) out.push(hit(t, m.index, 'cors_rule allowed_origins ["*"] with a write method'));
       }
       return out;
     },
@@ -277,27 +298,31 @@ export const DETECTORS = [
       if (file.kind === 'json') {
         let data; try { data = JSON.parse(t); } catch { return out; }
         let cursor = 0;
-        const visit = (v) => {
-          if (Array.isArray(v)) return v.forEach(visit);
-          if (!v || typeof v !== 'object') return;
+        const stack = [data]; // not recursive: a file may nest deeper than the call stack
+        while (stack.length) {
+          const v = stack.pop();
+          if (!v || typeof v !== 'object') continue;
           if (Array.isArray(v.AllowedOrigins)) {
             const at = t.indexOf('"AllowedOrigins"', cursor);
-            cursor = at + 1;
+            cursor = at < 0 ? t.length : at + 1;
             if (Array.isArray(v.AllowedMethods) && any(v.AllowedOrigins) && writes(v.AllowedMethods)) out.push(hit(t, Math.max(at, 0), `AllowedOrigins ["*"] with ${v.AllowedMethods.join(', ')}`));
           }
-          Object.values(v).forEach(visit);
-        };
-        visit(data);
+          const inside = Object.values(v); for (let i = inside.length - 1; i >= 0; i--) stack.push(inside[i]);
+        }
         return out;
       }
       // YAML: each rule runs from one AllowedOrigins (or list item) to the next.
-      const starts = [...t.matchAll(/^\s*-?\s*Allowed(Origins|Methods)\s*:/gm)].filter((m) => /Origins/.test(m[0])).map((m) => m.index);
-      starts.forEach((st, i) => {
-        const block = t.slice(Math.max(0, t.lastIndexOf('\n-', st)), starts[i + 1] ?? t.length);
-        const origins = /AllowedOrigins\s*:\s*(\[[^\]]*\]|(?:\n\s*-\s*[^\n]+)+)/.exec(block)?.[1] ?? '';
-        const methods = /AllowedMethods\s*:\s*(\[[^\]]*\]|(?:\n\s*-\s*[^\n]+)+)/.exec(block)?.[1] ?? '';
+      const starts = [...t.matchAll(/^[ \t]*(?:-[ \t]*)?AllowedOrigins\s*:/gm)].map((m) => m.index);
+      const items = [...t.matchAll(/\n-/g)].map((m) => m.index); let item = -1;
+      for (const [i, st] of starts.entries()) {
+        while (item + 1 < items.length && items[item + 1] <= st) item++;
+        const from = item < 0 ? 0 : items[item]; const to = starts[i + 1] ?? t.length;
+        if (!spend(to - from, st)) break;
+        const block = t.slice(from, to);
+        const origins = /AllowedOrigins\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
+        const methods = /AllowedMethods\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
         if (/(^|[\s\[,-])["']?\*["']?(\s|,|\]|$)/m.test(origins) && /\b(PUT|POST|DELETE)\b/.test(methods)) out.push(hit(t, st, 'AllowedOrigins * with a write method'));
-      });
+      }
       return out;
     },
   },
@@ -309,7 +334,7 @@ export const DETECTORS = [
       const t = prep(file); const out = [];
       for (const { at, args } of calls(t, 'cors')) {
         if (!/credentials\s*:\s*true/.test(args)) continue;
-        if (/origin\s*:\s*(true|['"]\*['"])/.test(args) || /origin\s*:\s*\(?\s*([A-Za-z_$]\w*)\s*\)?\s*=>\s*\1\b/.test(args)) out.push(hit(t, at, `cors(${cut(args, 80)})`));
+        if (/origin\s*:\s*(true|['"]\*['"])/.test(args) || /origin\s*:\s*(?:\(\s*)?([A-Za-z_$]\w*)\s*(?:\)\s*)?=>\s*\1\b/.test(args)) out.push(hit(t, at, `cors(${cut(args, 80)})`));
       }
       return out;
     },
@@ -319,9 +344,9 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!/Access-Control-Allow-Credentials['"]?\s*[,:]\s*['"]true['"]/i.test(t)) return out;
+      const fileHasList = /allowed(Origins)?\s*\.(includes|has)\(|ALLOWED_ORIGINS/i.test(t);
       for (const m of t.matchAll(/['"]Access-Control-Allow-Origin['"]\s*[,:]\s*([^\n]+)/gi)) {
         if (/(headers\.get\(\s*['"]origin['"]\s*\)|headers\.origin|headers\[\s*['"]origin['"]\s*\]|\bget\(\s*['"]origin['"]\s*\))/i.test(m[1])) {
-          const fileHasList = /allowed(Origins)?\s*\.(includes|has)\(|ALLOWED_ORIGINS/i.test(t);
           if (!fileHasList) out.push(hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`));
         }
       }
@@ -338,7 +363,7 @@ export const DETECTORS = [
       lines.forEach((l, i) => {
         // The guessable source must be in the value assigned to the name, not anywhere on the line.
         for (const m of l.matchAll(/\b(token|share|link|slug|secret|access[_-]?key|invite|code)\w*\s*[:=](?!=)/gi)) {
-          const value = assignedValue(l.slice(m.index + m[0].length)).slice(0, 160);
+          const value = assignedValue(l.slice(m.index + m[0].length, m.index + m[0].length + 160));
           if (/Math\.random\(\)|Date\.now\(\)\.toString\(\s*(16|32|36)\s*\)/.test(value)) { out.push({ line: i + 1, evidence: cut(l) }); break; }
         }
       });
@@ -381,7 +406,7 @@ export const DETECTORS = [
       if (!/PutObjectCommand|createPresignedPost|GetObjectCommand|\.upload\(|\.put\(/.test(t)) return out;
       if (/\b(ALLOWED_TYPES|allowedTypes|allowedMimeTypes|ALLOWED_MIME|acceptedTypes)\b|\.includes\(\s*\w*[tT]ype\s*\)/.test(t)) return out;
       const fromBody = new Set();
-      for (const m of t.matchAll(/(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?(?:req\.body|request\.json\(\)|req\.json\(\)|c\.req\.json\(\)|body)(?![\w$])/g)) {
+      for (const m of t.matchAll(/(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*(?:await\s+)?(?:req\.body|request\.json\(\)|req\.json\(\)|c\.req\.json\(\)|body)(?![\w$])/g)) {
         for (const name of m[1].split(',').map((s) => s.split(':').pop().trim())) if (/type/i.test(name)) fromBody.add(name);
       }
       for (const m of t.matchAll(/\b(ContentType|ResponseContentType|contentType)\s*:\s*([^,}\n]+)/g)) {
@@ -499,9 +524,10 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!/django\.views\.static|\bimport\s+serve\b|\bserve\b/.test(t)) return out;
+      const debug = pyDebugLines(t);
       for (const m of t.matchAll(/['"]?document_root['"]?\s*[:=]\s*settings\.MEDIA_ROOT/g)) {
         if (/\bstatic\s*\([^)]*$/.test(t.slice(Math.max(0, m.index - 200), m.index))) continue; // static() serves nothing outside DEBUG
-        if (pyUnderDebug(t, m.index)) continue;
+        if (debug.has(lineAt(t, m.index))) continue;
         out.push(hit(t, m.index, 'django.views.static.serve over MEDIA_ROOT: uploads served inline from the app\'s origin'));
       }
       return out;
@@ -598,11 +624,18 @@ const SETS_DOWNLOAD = /\bsearchParams\s*\.\s*(?:set|append)\s*\(\s*['"`]download
 // in a value called signedUrl or one assigned from it.
 function changesSignedUrl(t) {
   if (SETS_DOWNLOAD.test(t) || /\bsearchParams\s*\.\s*(?:set|append|delete)\s*\(|\.search\s*\+?=(?!=)/.test(t)) return true;
-  const names = ['signed_?url'];
-  for (const m of t.matchAll(/\b([A-Za-z_$][\w$]*)\s*(?::[^=;\n]*)?=(?![=>])[^;\n]*\bsigned_?url\b/gi)) names.push(m[1].replace(/\$/g, '\\$'));
-  for (const m of t.matchAll(/\bsigned_?url\s*:\s*([A-Za-z_$][\w$]*)/gi)) names.push(m[1].replace(/\$/g, '\\$'));
-  const name = `(?<![\\w$])(?:${[...new Set(names)].join('|')})(?![\\w$])`;
-  return new RegExp(`${name}\\s*[!?]?\\s*(?:\\+(?!\\+)|\\??\\.\\s*(?:replace|replaceAll|concat|split|slice|substring)\\s*\\()|\\$\\{[^}]*${name}[^}]*\\}[?&$\\w]`, 'i').test(t);
+  const aliases = new Set(); const is = (n) => /^signed_?url$/i.test(n) || aliases.has(n);
+  for (const part of t.split(/[;\n]/)) { // url = data.signedUrl
+    const last = [...part.matchAll(/\bsigned_?url\b/gi)].at(-1);
+    const m = last && /(?<![\w$])([A-Za-z_$][\w$]*)\s*(?::[^=]{0,200})?=(?![=>])/.exec(part.slice(0, last.index));
+    if (m) aliases.add(m[1]);
+  }
+  for (const m of t.matchAll(/\bsigned_?url\s*:\s*([A-Za-z_$][\w$]*)/gi)) aliases.add(m[1]); // { signedUrl: url }
+  for (const m of t.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*(?:[!?]\s*)?(?:\+(?!\+)|\??\.\s*(?:replace|replaceAll|concat|split|slice|substring)\s*\()/g)) if (is(m[1])) return true;
+  for (const m of t.matchAll(/\$\{([^}]*)/g)) { // `${signedUrl}&...`
+    if (/^\}[?&$\w]/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 2)) && (m[1].match(/[A-Za-z_$][\w$]*/g) ?? []).some(is)) return true;
+  }
+  return false;
 }
 
 // The value after "name =" or "name:", up to the end of the statement, the next property or
@@ -662,16 +695,18 @@ function pyFileSaysAttachment(t) {
 function pyHandlesFiles(t) {
   return /(default_storage|\bstorages?\b|FileField|ImageField|UploadFile|request\.FILES|get_object|download_file|download_fileobj|\bbucket\b|MEDIA_ROOT|\.file\.open\(|\.open\(\s*['"]rb['"]\s*\)|upload)/i.test(t);
 }
-// True when the line at `offset` sits under an `if settings.DEBUG:` block (by indentation).
-function pyUnderDebug(t, offset) {
-  const lines = t.slice(0, offset).split('\n');
-  let indent = /^\s*/.exec(lines[lines.length - 1])[0].length;
-  for (let i = lines.length - 2; i >= 0; i--) {
-    const l = lines[i]; if (!l.trim()) continue;
-    const ind = /^\s*/.exec(l)[0].length;
-    if (ind < indent) { if (/^\s*if\s+(settings\.)?DEBUG\s*:/.test(l)) return true; indent = ind; if (ind === 0) return false; }
-  }
-  return false;
+// The numbers of the lines that sit under an `if settings.DEBUG:` block (by indentation).
+function pyDebugLines(t) {
+  const under = new Set(); const open = []; // the lines that enclose the current one
+  t.split('\n').forEach((l, i) => {
+    if (!l.trim()) return;
+    const indent = /^\s*/.exec(l)[0].length;
+    while (open.length && open[open.length - 1].indent >= indent) open.pop();
+    const above = open.length > 0 && open[open.length - 1].debug;
+    if (above) under.add(i + 1);
+    open.push({ indent, debug: above || /^\s*if\s+(settings\.)?DEBUG\s*:/.test(l) });
+  });
+  return under;
 }
 
 function handlesFiles(t) {

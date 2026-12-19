@@ -24,15 +24,52 @@ export function blankJsComments(src) {
   return out;
 }
 
+// From the first # or // that starts a word and has an even number of " after it.
 export function blankHashComments(src) {
-  return src.split('\n').map((l) => { const m = /(^|\s)(#|\/\/)(?=(?:[^"]*"[^"]*")*[^"]*$)/.exec(l); return m ? l.slice(0, m.index) + ' '.repeat(l.length - m.index) : l; }).join('\n');
+  return src.split('\n').map((l) => {
+    let after = l.split('"').length - 1;
+    for (let i = 0; i < l.length; i++) {
+      if (l[i] === '"') after--;
+      else if (after % 2 === 0 && (l[i] === '#' || (l[i] === '/' && l[i + 1] === '/')) && (i === 0 || /\s/.test(l[i - 1]))) {
+        const from = Math.max(0, i - 1); return l.slice(0, from) + ' '.repeat(l.length - from);
+      }
+    }
+    return l;
+  }).join('\n');
 }
 
 export function blankSqlComments(src) {
-  return src.replace(/--[^\n]*/g, (m) => ' '.repeat(m.length)).replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+  const t = src.replace(/--[^\n]*/g, (m) => ' '.repeat(m.length));
+  let out = ''; let i = 0;
+  for (;;) {
+    const open = t.indexOf('/*', i); const close = open < 0 ? -1 : t.indexOf('*/', open + 2);
+    if (close < 0) return out + t.slice(i);
+    out += t.slice(i, open) + t.slice(open, close + 2).replace(/[^\n]/g, ' '); i = close + 2;
+  }
 }
 
-export const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
+// The line starts of the last text asked about, so many hits in one file do not each count its lines.
+let lined = null; let starts = [];
+export function lineAt(text, offset) {
+  if (lined !== text) { lined = text; starts = [0]; for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1); }
+  let lo = 0; let hi = starts.length;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (starts[mid] <= offset) lo = mid; else hi = mid; }
+  return lo + 1;
+}
+
+/** Where each bracket of `text` closes, read once from its start, skipping strings; -1 if it does not. */
+export function closings(text) {
+  const pairs = { '(': ')', '{': '}', '[': ']' };
+  const ends = new Map(); const stack = []; let q = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '\\') { i++; continue; } if (c === q) q = null; continue; }
+    if (c === '"' || c === "'" || c === '`') { q = c; continue; }
+    if (pairs[c]) stack.push({ i, c: pairs[c] });
+    else if (stack.length && c === stack[stack.length - 1].c) ends.set(stack.pop().i, i);
+  }
+  return ends;
+}
 
 /** The text between the parenthesis or brace at `open` and its match, skipping strings. */
 export function balanced(text, open) {
@@ -53,6 +90,7 @@ export function balanced(text, open) {
 export function evalNumber(expr, consts = {}, depth = 0) {
   if (depth > 3) return null;
   let e = String(expr).trim().replace(/_/g, '');
+  if (e.length > 200) return null; // not a number anyone wrote
   while (/^\(.*\)$/.test(e)) e = e.slice(1, -1).trim();
   if (/^\d+(\.\d+)?$/.test(e)) return Number(e);
   if (/^[A-Za-z$][\w$]*$/.test(e) && consts[e] !== undefined) return evalNumber(consts[e], consts, depth + 1);
@@ -66,7 +104,7 @@ export function evalNumber(expr, consts = {}, depth = 0) {
 
 export function numericConsts(text) {
   const consts = {};
-  for (const m of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z$][\w$]*)\s*(?::\s*number\s*)?=\s*([\d_\s*+()A-Za-z$]+?)\s*[;\n]/g)) consts[m[1]] = m[2];
+  for (const m of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z$][\w$]*)\s*(?::\s*number\s*)?=\s*(?!\s)([\d_\s*+()A-Za-z$]{1,200}?)(?=[;\n])/g)) consts[m[1]] = m[2].trim();
   return consts;
 }
 
@@ -117,7 +155,7 @@ export function blankPyComments(src) {
 /** Python names bound to a number in the same file: TTL = 60 * 60 * 24, or TTL: int = 3600. */
 export function pyNumericConsts(text) {
   const consts = {};
-  for (const m of text.matchAll(/^[ \t]*([A-Za-z_]\w*)\s*(?::\s*int\s*)?=\s*([\d_\s*+()A-Za-z]+?)\s*$/gm)) consts[m[1]] = m[2];
+  for (const m of text.matchAll(/^[ \t]*([A-Za-z_]\w*)\s*(?::\s*int\s*)?=\s*(?!\s)([\d_\s*+()A-Za-z]{1,200}?)$/gm)) consts[m[1]] = m[2].trim();
   return consts;
 }
 

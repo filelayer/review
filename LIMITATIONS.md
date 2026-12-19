@@ -31,6 +31,9 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   `download=` added to the URL after signing, so when the same file writes to a URL's query or edits
   the signed URL, or another file sets `download=`, the note says it cannot read the result. A change
   made any other way is missed.
+- **A file with thousands of nested or unclosed calls or blocks is read only up to a point.** The
+  report lists the rule, the file and the line where `scan` stopped under what it did not check.
+  The point depends on the file's size, never on time, so it is the same on every machine.
 - **Generated and minified code is not read.** A JavaScript, TypeScript or Python file under
   `generated/prisma/`, `.prisma/` or `__generated__/`, one whose first lines carry a mark that tools
   write (`@generated`, `Code generated ... DO NOT EDIT`, Prisma's or protoc's header), or one with

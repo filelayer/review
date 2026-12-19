@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { walk } from './walk.js';
-import { DETECTORS, setsDownloadParam, signedDownloads } from './detectors.js';
+import { DETECTORS, runOn, setsDownloadParam, signedDownloads } from './detectors.js';
 import { newReport, addFinding } from '../report.js';
 import { RULES, ruleById } from '../rules/registry.js';
 
@@ -36,20 +36,24 @@ export function scan(dir, options = {}) {
   report.suppressed = [];
 
   const detectors = DETECTORS.filter((d) => !disabled.has(d.id) && (!only || only.has(d.rule)));
+  const tooNested = (what, file, line) => report.notChecked.push({ what: `${what} in ${file.rel} from line ${line}`, reason: 'too many nested or unclosed calls or blocks to read the rest of the file' });
+  const seen = new Set(); // one finding per rule and line
   for (const file of files) {
     for (const d of detectors) {
       if (!d.kinds.includes(file.kind)) continue;
-      for (const h of d.run(file)) {
+      const { hits, cut } = runOn(d.run, file);
+      if (cut) tooNested(d.rule, file, cut);
+      for (const h of hits) {
         if (h.notChecked) { report.notChecked.push({ what: `${d.rule} at ${file.rel}:${h.line}`, reason: h.notChecked }); continue; }
         const ign = ignores.find((e) => e.rule === d.rule && (!e.path || file.rel === e.path || file.rel.startsWith(e.path.replace(/\/?$/, '/'))) && (!e.until || e.until >= today));
         if (ign) { report.suppressed.push({ rule: d.rule, file: file.rel, line: h.line, reason: ign.reason }); continue; }
-        if (report.findings.some((f) => f.rule === d.rule && f.file === file.rel && f.line === h.line)) continue;
+        const key = `${d.rule} ${h.line} ${file.rel}`; if (seen.has(key)) continue; seen.add(key);
         addFinding(report, { rule: d.rule, file: file.rel, line: h.line, evidence: h.evidence });
       }
     }
   }
-  const note = downloadNote(files);
-  if (note) for (const f of report.findings) if (f.rule === 'FR-U04') f.note = note;
+  const u04 = report.findings.filter((f) => f.rule === 'FR-U04');
+  if (u04.length) { const note = downloadNote(files, tooNested); if (note) for (const f of u04) f.note = note; }
   report.findings.sort((a, b) => sev(a) - sev(b) || (a.status === b.status ? 0 : a.status === 'confirmed' ? -1 : 1) || a.file.localeCompare(b.file) || a.line - b.line);
 
   const staticRules = RULES.filter((r) => r.detector.includes('static') && (!only || only.has(r.id))).map((r) => r.id);
@@ -70,9 +74,9 @@ export function scan(dir, options = {}) {
 // FR-U04 matters more when the stored type also decides what the browser opens. The note says how the
 // project signs its downloads. It changes neither severity nor status: the allow-list is still missing,
 // and scan cannot tell whether the upload and the download are of the same bucket.
-function downloadNote(files) {
+function downloadNote(files, tooNested) {
   const elsewhere = files.some(setsDownloadParam);
-  const all = files.flatMap(signedDownloads).map((d) => (elsewhere && d.service === 'supabase' && d.how === 'inline' ? { ...d, how: 'changed' } : d));
+  const all = files.flatMap((file) => { const { hits, cut } = runOn(signedDownloads, file); if (cut) tooNested('how downloads are signed (the note on FR-U04)', file, cut); return hits; }).map((d) => (elsewhere && d.service === 'supabase' && d.how === 'inline' ? { ...d, how: 'changed' } : d));
   const at = (how) => { const l = all.filter((d) => d.how === how).map((d) => `${d.file}:${d.line}`); return l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', '); };
   const [attachment, inline, variable, changed, unknown] = ['attachment', 'inline', 'variable', 'changed', 'unknown'].map(at);
   const parts = [];

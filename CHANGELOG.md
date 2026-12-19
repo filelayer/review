@@ -15,6 +15,14 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - FR-U04 carries a note saying whether the project signs its downloads as attachments or to open in
   the browser, and where, or that scan cannot tell. Generated and minified Python files are skipped and named too.
 
+- A file written to make `scan` slow no longer can: searches that grew with the square of the file now
+  read it once. Where calls or blocks are nested or unclosed beyond any real file, `scan` stops there
+  and lists the file and line as not checked.
+- FR-B05 reads each storage policy to the end of its own statement. Before, a policy on another table
+  that checked the user could hide an open policy on `storage.objects` after it. The last statement
+  of a file may lack its semicolon, also in FR-B04.
+- FR-C01 in YAML names the right line after a blank line, and deeply nested JSON no longer stops `scan`.
+
 ## 0.1.0 (2026-12-18)
 
 First release.
