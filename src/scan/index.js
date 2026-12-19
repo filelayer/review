@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { walk } from './walk.js';
-import { DETECTORS } from './detectors.js';
+import { DETECTORS, signedDownloads } from './detectors.js';
 import { newReport, addFinding } from '../report.js';
 import { RULES, ruleById } from '../rules/registry.js';
 
@@ -48,6 +48,8 @@ export function scan(dir, options = {}) {
       }
     }
   }
+  const note = downloadNote(files);
+  if (note) for (const f of report.findings) if (f.rule === 'FR-U04') f.note = note;
   report.findings.sort((a, b) => sev(a) - sev(b) || (a.status === b.status ? 0 : a.status === 'confirmed' ? -1 : 1) || a.file.localeCompare(b.file) || a.line - b.line);
 
   const staticRules = RULES.filter((r) => r.detector.includes('static') && (!only || only.has(r.id))).map((r) => r.id);
@@ -63,6 +65,20 @@ export function scan(dir, options = {}) {
   report.notChecked.push({ what: 'who can read or write whose files in route code (FR-A01, FR-A02, FR-A03), link expiry and revocation (FR-L01, FR-L02)', reason: 'needs reading the code as a reviewer: run the file-review skill in your coding agent' });
   report.notChecked.push({ what: 'the running app', reason: 'run prove with two real sessions' });
   return report;
+}
+
+// FR-U04 matters more when the stored type also decides what the browser opens. The note says how the
+// project signs its downloads. It changes neither severity nor status: the allow-list is still missing,
+// and scan cannot tell whether the upload and the download are of the same bucket.
+function downloadNote(files) {
+  const all = files.flatMap(signedDownloads);
+  const at = (how) => { const l = all.filter((d) => d.how === how).map((d) => `${d.file}:${d.line}`); return l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', '); };
+  const [attachment, inline, unknown] = ['attachment', 'inline', 'unknown'].map(at);
+  const parts = [];
+  if (inline) parts.push(`signed to open in the browser with the stored type at ${inline}`);
+  if (attachment) parts.push(`signed as an attachment, which the browser saves instead of opening, at ${attachment}`);
+  if (unknown) parts.push(`signed with options scan cannot read at ${unknown}`);
+  return parts.length ? `downloads in this project are ${parts.join('; ')}` : null;
 }
 
 const SEV = { high: 0, medium: 1, low: 2 };

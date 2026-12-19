@@ -57,6 +57,7 @@ export function renderText(report) {
       out.push(`  [${f.rule}] ${f.severity} ${where}`);
       out.push(`    ${f.title}`);
       if (f.evidence) out.push(`    evidence: ${f.evidence}`);
+      if (f.note) out.push(`    note: ${f.note}`);
       if (f.dependsOn) out.push(`    depends on: ${f.dependsOn}`);
       out.push(`    fix: ${f.fix}`);
     }

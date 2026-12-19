@@ -547,6 +547,31 @@ export const DETECTORS = [
   },
 ];
 
+// How each signed download of the project is served, for the note on FR-U04: 'attachment' (the
+// browser saves it), 'inline' (nothing says attachment, the browser opens it) or 'unknown' (an option
+// this lexical reading cannot work out). Not a detector: it raises nothing.
+export function signedDownloads(file) {
+  if (file.kind !== 'js') return [];
+  const t = prep(file); const out = [];
+  const add = (at, how) => out.push({ file: file.rel, line: lineAt(t, at), how });
+  for (const name of ['createSignedUrl', 'createSignedUrls']) for (const { at, args } of calls(t, name)) {
+    const options = splitTop(args)[2]?.trim();
+    if (!options) { add(at, 'inline'); continue; }
+    if (!options.startsWith('{') || /\.\.\./.test(options)) { add(at, 'unknown'); continue; }
+    const prop = splitTop(options.slice(1, -1)).map((p) => /^\s*['"]?download['"]?\s*(?::\s*([\s\S]+))?$/.exec(p)).find(Boolean);
+    if (!prop) { add(at, 'inline'); continue; }
+    const v = prop[1]?.trim();
+    add(at, v === 'false' ? 'inline' : v === 'true' || /^(['"`]).+\1$/.test(v ?? '') ? 'attachment' : 'unknown');
+  }
+  if (/\bgetSignedUrl\s*\(/.test(t)) for (const { at, args } of calls(t, 'GetObjectCommand')) {
+    const m = /\bResponseContentDisposition\s*(?::\s*([^\n]+))?/.exec(args);
+    if (!m) { add(at, /^\s*\{/.test(args) && !/\.\.\./.test(args) ? 'inline' : 'unknown'); continue; }
+    const literal = /^(['"`])\s*(\w+)/.exec(m[1] ?? '');
+    add(at, !literal ? 'unknown' : /^attachment$/i.test(literal[2]) ? 'attachment' : 'inline');
+  }
+  return out;
+}
+
 // The value after "name =" or "name:", up to the end of the statement, the next property or
 // argument, or a parenthesis that closes one opened before it (a TypeScript annotation such as
 // "(code: string)" ends there, and the function body after it is not its value).

@@ -16,7 +16,7 @@ export function renderSarif(r) {
       } },
       results: r.findings.filter((f) => f.file).map((f) => ({
         ruleId: f.rule, level: level[f.severity],
-        message: { text: `${f.status === 'confirmed' ? 'Confirmed' : 'Suspected'}: ${f.title}.${f.evidence ? ` ${f.evidence}.` : ''}${f.dependsOn ? ` Depends on: ${f.dependsOn}` : ''} Fix: ${f.fix}` },
+        message: { text: `${f.status === 'confirmed' ? 'Confirmed' : 'Suspected'}: ${f.title}.${f.evidence ? ` ${f.evidence}.` : ''}${f.note ? ` Note: ${f.note}.` : ''}${f.dependsOn ? ` Depends on: ${f.dependsOn}` : ''} Fix: ${f.fix}` },
         locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: f.line ?? 1 } } }],
         properties: { status: f.status },
       })),
@@ -32,6 +32,7 @@ export function renderMarkdown(r) {
     for (const f of list) {
       out.push(`- **${f.rule}** (${f.severity}) \`${f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : 'running app'}\`: ${f.title}`);
       if (f.evidence) out.push(`  - evidence: ${f.evidence}`);
+      if (f.note) out.push(`  - note: ${f.note}`);
       if (f.dependsOn) out.push(`  - depends on: ${f.dependsOn}`);
       out.push(`  - fix: ${f.fix}`);
     }

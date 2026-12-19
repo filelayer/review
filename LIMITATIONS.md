@@ -22,7 +22,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **FR-T01 from `scan` stays silent in a file that mentions `attachment` or `nosniff` anywhere.**
   In Python, `as_attachment=` and `content_disposition_type=` are judged call by call instead, so
   they do not silence the file. `prove` confirms what the browser actually receives.
-- **Generated and minified code is not read.** A JavaScript or TypeScript file under
+- **FR-U04 says how the project signs its downloads, but does not decide with it.** The note names
+  each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript, and whether
+  it asks for an attachment. scan cannot tell whether the upload and the download are of the same
+  bucket, so the finding keeps its severity. Public URLs and files served by a route are not in it.
+- **Generated and minified code is not read.** A JavaScript, TypeScript or Python file under
   `generated/prisma/`, `.prisma/` or `__generated__/`, one whose first lines carry a mark that tools
   write (`@generated`, `Code generated ... DO NOT EDIT`, Prisma's or protoc's header), or one with
   minified lines is skipped. The report names every skipped path (the first 20, and how many more).
