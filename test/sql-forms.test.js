@@ -148,3 +148,28 @@ for (const [want, sql] of [
   const hits = hitsOf(sql);
   assert.equal(hits.some((h) => !h.notChecked) ? 'R' : hits.length ? 'N' : '-', want, JSON.stringify(hits));
 });
+
+// N236. Supabase's documentation on row level security says user_metadata "can be modified by authenticated end users".
+for (const [want, name, using, to = ''] of [
+  ['R', 'admin flag', `((auth.jwt() -> 'user_metadata' ->> 'is_admin')::boolean)`],
+  ['R', 'team equal to the folder', `((auth.jwt() -> 'user_metadata' ->> 'team') = (storage.foldername(name))[1])`],
+  ['R', 'inside select', `((select auth.jwt() -> 'user_metadata' ->> 'role') = 'admin')`],
+  ['R', 'by path', `((auth.jwt() #>> '{user_metadata,role}') = 'admin')`],
+  ['R', 'from the claims setting', `((current_setting('request.jwt.claims', true)::jsonb -> 'user_metadata' ->> 'role') = 'admin')`],
+  ['R', 'or the owner', `(owner = auth.uid() or (auth.jwt() -> 'user_metadata' ->> 'role') = 'admin')`],
+  ['R', 'with the bucket', `(bucket_id = 'b' and (auth.jwt() -> 'user_metadata' ->> 'role') = 'admin')`],
+  ['R', 'coalesce with app_metadata', `(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', auth.jwt() -> 'user_metadata' ->> 'role') = 'admin')`],
+  ['R', 'its own copy of the id', `(auth.uid()::text = (auth.jwt() -> 'user_metadata' ->> 'sub'))`],
+  ['R', 'column of auth.users', `(exists (select 1 from auth.users u where u.id = auth.uid() and u.raw_user_meta_data ->> 'role' = 'admin'))`],
+  ['-', 'and the owner', `(owner = auth.uid() and (auth.jwt() -> 'user_metadata' ->> 'role') = 'editor')`],
+  ['-', 'a query that looks for the user', `(exists (select 1 from members m where m.user_id = auth.uid() and m.team = auth.jwt() -> 'user_metadata' ->> 'team'))`],
+  ['-', 'app_metadata', `((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')`],
+  ['-', 'app column of auth.users', `(exists (select 1 from auth.users u where u.id = auth.uid() and u.raw_app_meta_data ->> 'role' = 'admin'))`],
+  ['N', 'and a function of the project', `(public.ok(name) and (auth.jwt() -> 'user_metadata' ->> 'role') = 'editor')`],
+  ['N', 'a role of the project', `((auth.jwt() -> 'user_metadata' ->> 'role') = 'admin')`, 'to manager '],
+  ['-', 'service_role', `((auth.jwt() -> 'user_metadata' ->> 'role') = 'admin')`, 'to service_role '],
+]) test(`user_metadata: ${name}`, () => {
+  const hits = hitsOf(`create policy a on storage.objects ${to}using ${using};`);
+  assert.equal(hits.some((h) => !h.notChecked) ? 'R' : hits.length ? 'N' : '-', want, JSON.stringify(hits));
+  if (want === 'R') assert.match(hits[0].evidence, /user_metadata, which users can change themselves/);
+});

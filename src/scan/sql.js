@@ -136,6 +136,18 @@ function aboutTheUser(text) {
   return yes ? 'tied' : { unknown: `it uses ${[...unknown].slice(0, 3).join(', ')} from the token or a setting, and scan does not know who has it` };
 }
 
+// user_metadata (raw_user_meta_data in auth.users) is what users write about themselves with
+// supabase.auth.updateUser(), so a part that rests on it lets in anyone who writes the right value.
+const OWN_WORDS = /\bauth\s*\.\s*jwt\s*\(\s*\)(?:\s*\)){0,3}\s*(?:->>?\s*'user_metadata'(?:\s*->>?\s*(?:'[^']*'|\d+))*|#>>?\s*'\{\s*user_metadata\b[^']*')/gi;
+function restsOnOwnWords(text) {
+  if (/'(?:\{\s*)?user_metadata\b/i.test(text)) {
+    const rest = text.replace(OWN_WORDS, ' '); // a query that also looks for the user is still a check
+    return !(/\bauth\s*\.\s*uid\s*\(/i.test(rest) && aboutTheUser(rest) === 'tied');
+  }
+  if (!/\braw_user_meta_data\b/i.test(text) || /\braw_app_meta_data\b|\bjoin\b/i.test(text)) return false;
+  const from = [...text.matchAll(/\bfrom\s+([\w.]+)/gi)]; return from.length > 0 && from.every((m) => /^auth\.users$/i.test(m[1]));
+}
+
 // Does a condition tie the row to the user? 'tied', 'open', or {unknown: why}.
 function judge(text, mask, depth = 0) {
   if (depth > 20 || text.length > LONGEST) return { unknown: 'the condition is too long or too nested to read' };
@@ -149,6 +161,7 @@ function judge(text, mask, depth = 0) {
   const either = whole ? [] : split(text, mask, '\\bor\\b');
   if (either.length > 1) {
     const r = either.map(([t, m]) => judge(t, m, depth + 1));
+    if (r.includes('editable')) return 'editable'; // the other side does not matter: anyone can meet this one
     if (r.every((x) => x === 'tied')) return 'tied';
     if (r.every((x) => x === 'open')) return 'open';
     return r.find((x) => x.unknown) ?? { unknown: 'one side of an OR does not check the user' };
@@ -156,10 +169,11 @@ function judge(text, mask, depth = 0) {
   const both = whole ? [] : split(text, mask, '\\band\\b');
   if (both.length > 1) {
     const r = both.map(([t, m]) => judge(t, m, depth + 1));
-    return r.includes('tied') ? 'tied' : r.find((x) => x.unknown) ?? 'open';
+    return r.includes('tied') ? 'tied' : r.find((x) => x.unknown) ?? (r.includes('editable') ? 'editable' : 'open');
   }
   const ties = /\bauth\s*\.\s*(uid|jwt)\s*\(|\bcurrent_setting\s*\(|\bauth\s*\.\s*role\s*\(\s*\)\s*=\s*'service_role'|\bowner(_id)?\s*=/i.test(text);
   if (whole) return { unknown: 'it uses CASE' };
+  if (restsOnOwnWords(text)) return 'editable';
   if (ties) return aboutTheUser(text);
   const calls = projectFunctionCalls(text);
   if (calls.length) return { unknown: calls.join(', '), calls };
@@ -207,8 +221,10 @@ export function storagePolicies(views) {
     // What a user may change a row of their own into (UPDATE ... WITH CHECK) opens nothing by itself.
     const counts = [clauses.using, clauses.using && command !== 'all' ? null : clauses.check].filter(Boolean);
     const own = roles.filter((x) => !SERVICE.has(x) && !EVERY_ROLE.has(x));
-    if (counts.includes('open') && own.length && !roles.some((x) => EVERY_ROLE.has(x))) { unknown(s.at, `policy on storage.objects for the role ${own.join(', ')}`, `it checks no user, and scan does not know who has the role ${own.join(', ')}`); continue; }
+    const bad = counts.includes('open') || counts.includes('editable');
+    if (bad && own.length && !roles.some((x) => EVERY_ROLE.has(x))) { unknown(s.at, `policy on storage.objects for the role ${own.join(', ')}`, `it checks no user, and scan does not know who has the role ${own.join(', ')}`); continue; }
     if (counts.includes('open')) { out.push({ at: s.at, evidence: `policy on storage.objects for ${command} checks no user: ${s.shown}` }); continue; }
+    if (bad) { out.push({ at: s.at, evidence: `policy on storage.objects for ${command} trusts user_metadata, which users can change themselves: ${s.shown}` }); continue; }
     const doubt = counts.find((c) => c.unknown); if (!doubt) continue;
     if (doubt.calls) unknown(s.at, `policy on storage.objects depends on ${doubt.unknown}`, `whether it checks the user depends on ${doubt.unknown}, whose body scan does not read`);
     else unknown(s.at, 'policy on storage.objects', `whether it checks the user cannot be read: ${doubt.unknown}`);

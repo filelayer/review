@@ -67,9 +67,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   that uses `auth.uid()`, `auth.jwt()`, `current_setting()` or compares `owner` counts as checking
   the user, except conditions that only say someone is signed in, such as `auth.uid() is not null`
   or the token's role compared with `authenticated`. A claim of the token compared with a value or
-  a column, or used as a yes or no, also counts as checking the user, whoever can have it. So a
-  policy that relies on `user_metadata`, which users can change themselves, is missed in silence.
-  So is a condition that almost everyone meets, such as `email_verified`, `(auth.jwt() ->>
+  a column, or used as a yes or no, also counts as checking the user, whoever can have it, except
+  `user_metadata`, which users can change themselves and scan reports. `raw_user_meta_data` is
+  reported only in a query on `auth.users` alone, without `raw_app_meta_data`. So a condition that
+  almost everyone meets is missed in silence, such as `email_verified`, `(auth.jwt() ->>
   'is_banned')::boolean = false`, or the token's `role` being other than `service_role`. An `or
   true` inside a subquery that names the user is missed. A policy that passes `auth.uid()` to a
   function counts as checking the user. For `for update`, only `using` is judged, not `with check`.

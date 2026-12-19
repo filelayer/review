@@ -4,6 +4,12 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## 0.2.1
+
+- FR-B05 reports a policy on `storage.objects` that trusts `user_metadata`, or `raw_user_meta_data` in
+  `auth.users`. Users can change both themselves, so anyone signed in could meet the condition.
+  0.2.0 said nothing about it.
+
 ## 0.2.0
 
 First release on npm.
