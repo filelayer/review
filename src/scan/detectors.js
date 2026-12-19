@@ -27,7 +27,6 @@ function speaksFor(file, at, options) {
   return scopes.get(file)(at, spend, options);
 }
 const ORIGIN_LIST = /allowed(Origins)?\s*\.(includes|has)\(|ALLOWED_ORIGINS/i;
-const ORIGIN_TEST = /allowed(?:_?origins)?\s*\.\s*(?:includes|has|indexOf)\s*\(/i;
 const MEMBER_CHECK = /\b(isMember|membership|memberships|members\.find|assertMember|requireMember|hasAccess|checkAccess|authorize|can\(|ability|permission)/i;
 const TYPE_LIST = /\b(ALLOWED_TYPES|allowedTypes|allowedMimeTypes|ALLOWED_MIME|acceptedTypes)\b|\.includes\(\s*\w*[tT]ype\s*\)/;
 // A hit, unless the code says the check. If only callers in this file say it and the function is
@@ -331,7 +330,7 @@ export const DETECTORS = [
       if (!/Access-Control-Allow-Credentials['"]?\s*[,:]\s*['"]true['"]/i.test(t)) return out;
       for (const m of t.matchAll(/['"]Access-Control-Allow-Origin['"]\s*[,:]\s*([^\n]+)/gi)) {
         if (/(headers\.get\(\s*['"]origin['"]\s*\)|headers\.origin|headers\[\s*['"]origin['"]\s*\]|\bget\(\s*['"]origin['"]\s*\))/i.test(m[1])) {
-          const scope = speaksFor(file, m.index, { middleware: 'refuses', list: ORIGIN_TEST }); if (scope === null) break;
+          const scope = speaksFor(file, m.index); if (scope === null) break;
           out.push(...unlessSaid(scope(ORIGIN_LIST), hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`)));
         }
       }

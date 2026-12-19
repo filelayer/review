@@ -13,8 +13,6 @@ content types served inline. Made by Filelayer, Apache-2.0.
   that way: `email_verified`, `phone_verified`, `aal1`, a sign-in provider other than SSO,
   `like '%'`, or a `role` other than `service_role`. A claim scan does not know that is asked to be
   false, or other than a value, is listed as not checked. 0.2.0 said nothing about most of these.
-- FR-C02 no longer reports a reflected origin when middleware for every path that comes before it,
-  added with `.use(` or Fastify's `addHook`, refuses the origins that are not in a list.
 
 ## 0.2.0
 
