@@ -63,6 +63,28 @@ test('a file with too many nested or unclosed calls is named as not checked, and
   assert.deepEqual([cut(large), large.findings.map((f) => `${f.rule} ${f.line}`)], [[], ['FR-U01 12001']]);
 });
 
+test('N222: an ordinary Supabase migration, a policy that checks the user and then an open one on storage.objects, raises FR-B05', () => {
+  const table = 'create table public.docs (id uuid primary key, owner uuid not null);\nalter table public.docs enable row level security;\n';
+  const own = 'create policy "owners read their docs" on public.docs for select using (auth.uid() = owner);\n';
+  const open = 'create policy "signed in users read files" on storage.objects for select to authenticated using (bucket_id = \'docs\');\n';
+  const b05 = (sql) => withFiles({ 'm.sql': sql }, (dir) => scan(dir, { ignores: [] })).findings.map((f) => `${f.rule}:${f.line}`);
+  assert.deepEqual(b05(table + own + open), ['FR-B05:4']);
+  assert.deepEqual(b05(table + open), ['FR-B05:3']);
+  assert.deepEqual(b05(table + open + own), ['FR-B05:3']);
+});
+
+test('Supabase SQL with quoted names, as supabase db diff and db dump write it, is read like the rest', () => {
+  const rules = (sql) => { const r = withFiles({ 'm.sql': sql }, (dir) => scan(dir, { ignores: [] })); return [...r.findings.map((f) => f.rule), ...r.notChecked.filter((n) => /^FR-B05/.test(n.what)).map(() => 'not checked')]; };
+  const policy = (rest, name = '"a"') => `CREATE POLICY ${name} ON "storage"."objects" ${rest};\n`;
+  for (const open of [policy(`FOR SELECT TO "authenticated" USING (("bucket_id" = 'docs'::"text"))`), policy("as permissive\nfor select\nto authenticated\nusing ((bucket_id = 'docs'::text))"), policy('USING (true)', '"say ""hi"""'), policy('USING (true)', '"only the owner = auth.uid() reads"')]) assert.deepEqual(rules(open), ['FR-B05'], open);
+  for (const tied of ['USING (( SELECT "auth"."uid"() AS "uid") = "owner")', 'USING ((("storage"."foldername"("name"))[1] = \'x\'))', 'TO "service_role" USING (true)']) assert.deepEqual(rules(policy(tied)), [], tied);
+  assert.deepEqual(rules(policy('USING ("public"."is_member"("name"))')), ['not checked']);
+  assert.deepEqual(rules('CREATE POLICY "a" ON "storage"."objects_old" USING (true);'), []);
+  assert.deepEqual(rules(`INSERT INTO "storage"."buckets" ("id", "name", "public") VALUES ('docs', 'docs', true);`), ['FR-B04']);
+  assert.deepEqual(rules(`INSERT INTO "storage"."buckets" ("id", "name", "public") VALUES ('docs', 'docs', false);`), []);
+  assert.deepEqual(rules(`update "storage"."buckets" set "public" = true where id = 'docs';`), ['FR-B04']);
+});
+
 test('JSON nested deeper than the call stack is read, not crashed on', () => {
   const cors = '{"AllowedOrigins":["*"],"AllowedMethods":["PUT"]}'; const n = 100_000;
   const r = withFiles({ 'c.json': `${'['.repeat(n)}${cors}${']'.repeat(n)}` }, (dir) => scan(dir, { ignores: [] }));

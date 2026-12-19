@@ -44,6 +44,8 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   minified lines is skipped. The report names every skipped path (the first 20, and how many more).
   Another folder called `generated/`, or a header a person wrote ("do not edit without asking"), is
   read as usual.
+- **FR-B04 reads a Supabase bucket inserted with `VALUES`,** or made public with `update ... set public
+  = true`. A bucket inserted with `insert ... select` is missed.
 - **A Supabase storage policy that calls a function of the project is not judged by FR-B05.** scan
   does not read the function's body, so the policy is listed as not checked, with the function
   named, instead of being reported. A function counts as the project's when it is schema-qualified

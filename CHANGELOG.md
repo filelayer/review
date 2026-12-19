@@ -18,9 +18,11 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - A file written to make `scan` slow no longer can: searches that grew with the square of the file now
   read it once. Where calls or blocks are nested or unclosed beyond any real file, `scan` stops there
   and lists the file and line as not checked.
-- FR-B05 reads each storage policy to the end of its own statement. Before, a policy on another table
-  that checked the user could hide an open policy on `storage.objects` after it. The last statement
-  of a file may lack its semicolon, also in FR-B04.
+- FR-B05 reads each storage policy on its own. Before, in an ordinary Supabase migration, a policy on
+  another table that checked the user hid an open policy on `storage.objects` after it, and `scan`
+  reported nothing.
+- FR-B04 and FR-B05 read Supabase SQL with quoted names (`"storage"."objects"`), as `supabase db diff`
+  and `supabase db dump` write it, and a last statement without its semicolon.
 - FR-C01 in YAML names the right line after a blank line, and deeply nested JSON no longer stops `scan`.
 
 ## 0.1.0 (2026-12-18)

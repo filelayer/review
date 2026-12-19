@@ -205,7 +205,7 @@ export const DETECTORS = [
     id: 'FR-B04/supabase-sql', rule: 'FR-B04', kinds: ['sql'],
     run(file) {
       const t = prep(file); const out = [];
-      for (const m of t.matchAll(/insert\s+into\s+storage\.buckets\s*\(([^()]*)\)\s*values([^;]*)(?:;|$)/gi)) {
+      for (const m of t.matchAll(/insert\s+into\s+"?storage"?\."?buckets"?\s*\(([^()]*)\)\s*values([^;]*)(?:;|$)/gi)) {
         const cols = m[1].split(',').map((c) => c.trim().replace(/"/g, '').toLowerCase());
         const idx = cols.indexOf('public');
         if (idx < 0) continue;
@@ -216,7 +216,7 @@ export const DETECTORS = [
           if (vals[idx] === 'true') out.push(hit(t, rows + row.index, `insert into storage.buckets ... public = true (${cut(vals[cols.indexOf('id')] ?? vals[0], 40)})`));
         }
       }
-      for (const m of t.matchAll(/update\s+storage\.buckets\s+set\s+public\s*=\s*true/gi)) out.push(hit(t, m.index, m[0]));
+      for (const m of t.matchAll(/update\s+"?storage"?\."?buckets"?\s+set\s+"?public"?\s*=\s*true/gi)) out.push(hit(t, m.index, m[0]));
       return out;
     },
   },
@@ -252,9 +252,11 @@ export const DETECTORS = [
     id: 'FR-B05/supabase-policy', rule: 'FR-B05', kinds: ['sql'],
     run(file) {
       const t = prep(file); const out = [];
-      // CREATE POLICY name ON table, read to the end of that statement and no further.
-      for (const m of t.matchAll(/create\s+policy\s+(?:"[^"]*"|[^\s";]+)\s+on\s+storage\.objects\b[^;]*(?:;|$)/gi)) {
-        const s = m[0];
+      // CREATE POLICY name ON table, read to the end of that statement and no further (N222). Only what
+      // follows the table is judged, not the name, and without the quotes that supabase db diff and db
+      // dump write around every name: "storage"."objects", "auth"."uid"().
+      for (const m of t.matchAll(/create\s+policy\s+(?:"(?:[^"]|"")*"|[^\s";]+)\s+on\s+"?storage"?\."?objects(?:"|\b)([^;]*)(?:;|$)/gi)) {
+        const s = m[1].replace(/"(\w+)"/g, '$1');
         if (/\bto\s+(service_role|postgres)\b/i.test(s)) continue;
         if (!/\b(using|with\s+check)\s*\(/i.test(s)) continue;
         if (/auth\.(uid|jwt)\s*\(|auth\.role\s*\(\)\s*=\s*'service_role'|owner(_id)?\s*=|foldername|current_setting|exists\s*\(/i.test(s)) continue;
@@ -263,7 +265,7 @@ export const DETECTORS = [
         const fns = projectFunctionCalls(s.slice(s.search(/\b(using|with\s+check)\s*\(/i)));
         if (fns.length) { out.push(hit(t, m.index, `policy on storage.objects depends on ${[...new Set(fns)].join(', ')}`, { notChecked: `whether it checks the user depends on ${[...new Set(fns)].join(', ')}, whose body scan does not read` })); continue; }
         const forWhat = /\bfor\s+(select|insert|update|delete|all)\b/i.exec(s)?.[1] ?? 'all';
-        out.push(hit(t, m.index, `policy on storage.objects for ${forWhat.toLowerCase()} checks no user: ${cut(s, 90)}`));
+        out.push(hit(t, m.index, `policy on storage.objects for ${forWhat.toLowerCase()} checks no user: ${cut(m[0], 90)}`));
       }
       return out;
     },
