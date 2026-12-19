@@ -26,6 +26,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript, and whether
   it asks for an attachment. scan cannot tell whether the upload and the download are of the same
   bucket, so the finding keeps its severity. Public URLs and files served by a route are not in it.
+  A Supabase `download` option whose value is only known at run time is named as such: an empty
+  name, `null` or `false` leaves the option out, and the browser opens the file. Supabase also takes
+  `download=` added to the URL after signing, so when the same file writes to a URL's query or edits
+  the signed URL, or another file sets `download=`, the note says it cannot read the result. A change
+  made any other way is missed.
 - **Generated and minified code is not read.** A JavaScript, TypeScript or Python file under
   `generated/prisma/`, `.prisma/` or `__generated__/`, one whose first lines carry a mark that tools
   write (`@generated`, `Code generated ... DO NOT EDIT`, Prisma's or protoc's header), or one with

@@ -13,7 +13,7 @@ content types served inline. Made by Filelayer, Apache-2.0.
   HMAC keys and SAS signed with the account key (FR-U05), V2 signing (FR-U06, now worded for both
   S3 and Google Cloud Storage), uploads a SAS cannot bound (FR-U03) and inline types (FR-T01).
 - FR-U04 carries a note saying whether the project signs its downloads as attachments or to open in
-  the browser, and where. Generated and minified Python files are skipped and named too.
+  the browser, and where, or that scan cannot tell. Generated and minified Python files are skipped and named too.
 
 ## 0.1.0 (2026-12-18)
 

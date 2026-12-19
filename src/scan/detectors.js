@@ -548,21 +548,27 @@ export const DETECTORS = [
 ];
 
 // How each signed download of the project is served, for the note on FR-U04: 'attachment' (the
-// browser saves it), 'inline' (nothing says attachment, the browser opens it) or 'unknown' (an option
-// this lexical reading cannot work out). Not a detector: it raises nothing.
+// browser saves it), 'inline' (nothing says attachment, the browser opens it), 'variable' (the download
+// option has a value only known at run time), 'changed' (the file may change the URL after signing it)
+// or 'unknown' (options this lexical reading cannot work out). Not a detector: it raises nothing.
 export function signedDownloads(file) {
   if (file.kind !== 'js') return [];
   const t = prep(file); const out = [];
-  const add = (at, how) => out.push({ file: file.rel, line: lineAt(t, at), how });
+  const push = (at, how, service) => out.push({ file: file.rel, line: lineAt(t, at), how, service });
+  // Supabase reads download= outside the signature, so code can add or remove it after signing (N216).
+  const changed = changesSignedUrl(t);
   for (const name of ['createSignedUrl', 'createSignedUrls']) for (const { at, args } of calls(t, name)) {
+    const add = (i, how) => push(i, changed ? 'changed' : how, 'supabase');
     const options = splitTop(args)[2]?.trim();
     if (!options) { add(at, 'inline'); continue; }
     if (!options.startsWith('{') || /\.\.\./.test(options)) { add(at, 'unknown'); continue; }
-    const prop = splitTop(options.slice(1, -1)).map((p) => /^\s*['"]?download['"]?\s*(?::\s*([\s\S]+))?$/.exec(p)).find(Boolean);
+    const props = splitTop(options.slice(1, -1));
+    if (props.some((p) => /^\s*\[/.test(p))) { add(at, 'unknown'); continue; } // a computed key
+    const prop = props.map((p) => /^\s*['"]?download['"]?\s*(?::\s*([\s\S]+))?$/.exec(p)).find(Boolean);
     if (!prop) { add(at, 'inline'); continue; }
-    const v = prop[1]?.trim();
-    add(at, v === 'false' ? 'inline' : v === 'true' || /^(['"`]).+\1$/.test(v ?? '') ? 'attachment' : 'unknown');
+    add(at, downloadOption(prop[1]?.trim() ?? ''));
   }
+  const add = (at, how) => push(at, how, 's3');
   if (/\bgetSignedUrl\s*\(/.test(t)) for (const { at, args } of calls(t, 'GetObjectCommand')) {
     const m = /\bResponseContentDisposition\s*(?::\s*([^\n]+))?/.exec(args);
     if (!m) { add(at, /^\s*\{/.test(args) && !/\.\.\./.test(args) ? 'inline' : 'unknown'); continue; }
@@ -570,6 +576,33 @@ export function signedDownloads(file) {
     add(at, !literal ? 'unknown' : /^attachment$/i.test(literal[2]) ? 'attachment' : 'inline');
   }
   return out;
+}
+
+// What Supabase's download option does. true or a name asks for an attachment; false, null, undefined
+// and an empty name leave download= out of the URL, and the browser opens the file.
+function downloadOption(v) {
+  if (/^(false|null|undefined|''|""|``)$/.test(v)) return 'inline';
+  if (v === 'true' || /^'[^']+'$|^"[^"]+"$/.test(v)) return 'attachment';
+  if (/^`[^`]*`$/.test(v) && v.slice(1, -1).replace(/\$\{[^{}]*\}/g, '') && !/\$\{[^}]*\{/.test(v)) return 'attachment'; // fixed text in it: never empty
+  return 'variable';
+}
+
+// Code that sets the download parameter of some URL. In another file than the signing call it only
+// takes back "nothing asks for an attachment".
+export function setsDownloadParam(file) {
+  return file.kind === 'js' && SETS_DOWNLOAD.test(prep(file));
+}
+const SETS_DOWNLOAD = /\bsearchParams\s*\.\s*(?:set|append)\s*\(\s*['"`]download['"`]|[?&]download=/;
+
+// The file may change a URL after signing it: any write to a URL's query, or text added to or replaced
+// in a value called signedUrl or one assigned from it.
+function changesSignedUrl(t) {
+  if (SETS_DOWNLOAD.test(t) || /\bsearchParams\s*\.\s*(?:set|append|delete)\s*\(|\.search\s*\+?=(?!=)/.test(t)) return true;
+  const names = ['signed_?url'];
+  for (const m of t.matchAll(/\b([A-Za-z_$][\w$]*)\s*(?::[^=;\n]*)?=(?![=>])[^;\n]*\bsigned_?url\b/gi)) names.push(m[1].replace(/\$/g, '\\$'));
+  for (const m of t.matchAll(/\bsigned_?url\s*:\s*([A-Za-z_$][\w$]*)/gi)) names.push(m[1].replace(/\$/g, '\\$'));
+  const name = `(?<![\\w$])(?:${[...new Set(names)].join('|')})(?![\\w$])`;
+  return new RegExp(`${name}\\s*[!?]?\\s*(?:\\+(?!\\+)|\\??\\.\\s*(?:replace|replaceAll|concat|split|slice|substring)\\s*\\()|\\$\\{[^}]*${name}[^}]*\\}[?&$\\w]`, 'i').test(t);
 }
 
 // The value after "name =" or "name:", up to the end of the statement, the next property or

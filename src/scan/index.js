@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { walk } from './walk.js';
-import { DETECTORS, signedDownloads } from './detectors.js';
+import { DETECTORS, setsDownloadParam, signedDownloads } from './detectors.js';
 import { newReport, addFinding } from '../report.js';
 import { RULES, ruleById } from '../rules/registry.js';
 
@@ -71,12 +71,15 @@ export function scan(dir, options = {}) {
 // project signs its downloads. It changes neither severity nor status: the allow-list is still missing,
 // and scan cannot tell whether the upload and the download are of the same bucket.
 function downloadNote(files) {
-  const all = files.flatMap(signedDownloads);
+  const elsewhere = files.some(setsDownloadParam);
+  const all = files.flatMap(signedDownloads).map((d) => (elsewhere && d.service === 'supabase' && d.how === 'inline' ? { ...d, how: 'changed' } : d));
   const at = (how) => { const l = all.filter((d) => d.how === how).map((d) => `${d.file}:${d.line}`); return l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', '); };
-  const [attachment, inline, unknown] = ['attachment', 'inline', 'unknown'].map(at);
+  const [attachment, inline, variable, changed, unknown] = ['attachment', 'inline', 'variable', 'changed', 'unknown'].map(at);
   const parts = [];
   if (inline) parts.push(`signed to open in the browser with the stored type at ${inline}`);
   if (attachment) parts.push(`signed as an attachment, which the browser saves instead of opening, at ${attachment}`);
+  if (variable) parts.push(`signed with a download option set at run time, which asks for an attachment unless its value is empty or false, at ${variable}`);
+  if (changed) parts.push(`signed with a URL the code may change afterwards, so scan cannot read how the browser receives them, at ${changed}`);
   if (unknown) parts.push(`signed with options scan cannot read at ${unknown}`);
   return parts.length ? `downloads in this project are ${parts.join('; ')}` : null;
 }

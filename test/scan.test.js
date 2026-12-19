@@ -164,9 +164,13 @@ test('FR-U04 says how the project signs its downloads: as an attachment, to open
   const { signedDownloads } = await import('../src/scan/detectors.js');
   const how = (text, kind = 'js') => signedDownloads({ rel: 'd.ts', kind, text }).map((d) => d.how);
   for (const o of ['{ download: true }', "{ download: 'report.pdf' }", '{ transform: { width: 10 }, download: `${name}.pdf` }']) assert.deepEqual(how(`b.createSignedUrl(path, 60, ${o})`), ['attachment'], o);
-  for (const o of ['', ', {}', ', { download: false }', ', { transform: { download: true } }']) assert.deepEqual(how(`b.createSignedUrl(path, 60${o})`), ['inline'], o);
-  for (const o of ['options', '{ ...options }', '{ download }', '{ download: asFile }']) assert.deepEqual(how(`b.createSignedUrl(path, 60, ${o})`), ['unknown'], o);
+  for (const o of ['', ', {}', ', { download: false }', ", { download: '' }", ', { download: null }', ', { transform: { download: true } }']) assert.deepEqual(how(`b.createSignedUrl(path, 60${o})`), ['inline'], o);
+  for (const o of ['options', '{ ...options }', '{ [key]: true }']) assert.deepEqual(how(`b.createSignedUrl(path, 60, ${o})`), ['unknown'], o);
+  for (const o of ['{ download }', '{ download: asFile }', '{ download: file.name }', '{ download: data.file_name }', '{ download: `${name}` }', "{ download: 'a' + b + 'c' }", "{ download: save ? 'a' : '' }"]) assert.deepEqual(how(`b.createSignedUrl(path, 60, ${o})`), ['variable'], o);
   assert.deepEqual(how('b.createSignedUrls(paths, 60, { download: true })'), ['attachment']);
+  const after = (code, o = '') => how(`const { data } = await b.createSignedUrl(path, 60${o});\n${code}`);
+  for (const c of ["url.searchParams.delete('download')", "url.search = ''", "const save = (link, n) => link + '&download=' + n", "return data.signedUrl + extra", "return `${data.signedUrl}&download=${n}`", "return `${data.signedUrl}${extra}`", "return data.signedUrl.replace(a, b)", "const u = data.signedUrl;\nreturn u + extra", "const { signedUrl: link } = data;\nreturn link.concat(extra)"]) assert.deepEqual(after(c, ', { download: true }'), ['changed'], c);
+  for (const c of ['return data.signedUrl', 'return { url: data.signedUrl }', "const q = url.searchParams.get('download')", 'return `<a href="${data.signedUrl}">`', "// url.searchParams.set('download', n)"]) assert.deepEqual(after(c), ['inline'], c);
   assert.deepEqual(how('// b.createSignedUrl(path, 60, { download: true })\nb.createSignedUploadUrl(path)'), []);
   const s3 = (p) => how(`getSignedUrl(s3, new GetObjectCommand({ Bucket: 'b', Key: k${p} }), { expiresIn: 60 })`);
   assert.deepEqual(s3(", ResponseContentDisposition: 'attachment'"), ['attachment']);
@@ -191,6 +195,15 @@ test('FR-U04 says how the project signs its downloads: as an attachment, to open
   assert.equal(u04(both), 'downloads in this project are signed to open in the browser with the stored type at view.ts:1; signed as an attachment, which the browser saves instead of opening, at down.ts:1');
   const { renderText } = await import('../src/report.js'); const { renderMarkdown, renderSarif } = await import('../src/format.js');
   for (const text of [renderText(both), renderMarkdown(both), JSON.parse(renderSarif(both)).runs[0].results[0].message.text]) assert.match(text, /[Nn]ote: downloads in this project are signed to open in the browser/);
+  // N216 b: the usual form, a name from the database.
+  assert.equal(u04(run({ 'up.ts': upload, 'down.ts': 'export const a = (f) => b.createSignedUrl(f.key, 60, { download: f.name });\n' })), 'downloads in this project are signed with a download option set at run time, which asks for an attachment unless its value is empty or false, at down.ts:1');
+  // N216 a: download= added to the URL after signing, in the same file or in another one.
+  const changed = 'downloads in this project are signed with a URL the code may change afterwards, so scan cannot read how the browser receives them, at down.ts:1';
+  const set = (key) => `export const s = (u, f) => {\n  const url = new URL(u);\n  url.searchParams.set('${key}', f.name);\n  return url;\n};\n`;
+  assert.equal(u04(run({ 'up.ts': upload, 'down.ts': inl + set('download') })), changed);
+  assert.equal(u04(run({ 'up.ts': upload, 'down.ts': inl, 'link.ts': set('download') })), changed);
+  assert.match(u04(run({ 'up.ts': upload, 'down.ts': inl, 'link.ts': set('page') })), /signed to open in the browser/);
+  assert.match(u04(run({ 'up.ts': upload, 'down.ts': att, 'link.ts': set('download') })), /signed as an attachment/); // still an attachment
   const other = run({ 'share.js': 'export const c = () => {\n  const code = Math.random().toString(36).slice(2);\n  return code;\n};\n', 'down.ts': att });
   assert.deepEqual(other.findings.map((f) => [f.rule, f.note]), [['FR-L03', undefined]]);
 });
