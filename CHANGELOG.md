@@ -12,9 +12,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - `url` reads Google Cloud Storage (V4 and V2 signing) and Azure SAS URLs: lifetime (FR-U01),
   HMAC keys and SAS signed with the account key (FR-U05), V2 signing (FR-U06, now worded for both
   S3 and Google Cloud Storage), uploads a SAS cannot bound (FR-U03) and inline types (FR-T01).
-- FR-U04 carries a note saying whether the project signs its downloads as attachments or to open in
-  the browser, and where, or that scan cannot tell. Generated and minified Python files are skipped and named too.
-
+- FR-U04 carries a note saying whether the project signs its downloads as attachments or without
+  asking for one, and where, or that scan cannot tell. Generated and minified Python files are
+  skipped and named too.
 - A file written to make `scan` slow no longer can: searches that grew with the square of the file now
   read it once. Where calls or blocks are nested or unclosed beyond any real file, `scan` stops there
   and lists the file and line as not checked.

@@ -160,7 +160,7 @@ test('N205: a header a person wrote is not a generated mark; tool marks are; ove
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('FR-U04 says how the project signs its downloads: as an attachment, to open in the browser, or not readable', async () => {
+test('FR-U04 says how the project signs its downloads: as an attachment, without asking for one, or not readable', async () => {
   const { signedDownloads } = await import('../src/scan/detectors.js');
   const how = (text, kind = 'js') => signedDownloads({ rel: 'd.ts', kind, text }).map((d) => d.how);
   for (const o of ['{ download: true }', "{ download: 'report.pdf' }", '{ transform: { width: 10 }, download: `${name}.pdf` }']) assert.deepEqual(how(`b.createSignedUrl(path, 60, ${o})`), ['attachment'], o);
@@ -180,6 +180,19 @@ test('FR-U04 says how the project signs its downloads: as an attachment, to open
   assert.deepEqual(s3(', ResponseContentDisposition: disposition'), ['unknown']);
   assert.deepEqual(how('s3.send(new GetObjectCommand({ Bucket: b, Key: k }))'), []); // read on the server, not signed
 
+  // Only the command that is signed counts, not every one in a file that signs something.
+  const get = 'new GetObjectCommand({ Bucket: b, Key: k })'; const put = 'new PutObjectCommand({ Bucket: b, Key: k })';
+  for (const [code, expected] of [
+    [`getSignedUrl(s3, ${put});\ns3.send(${get});`, []],
+    [`const command = ${get};\nawait s3.send(command);\nconst c2 = ${put};\ngetSignedUrl(s3, c2);`, []],
+    [`const a = () => { const command = ${get}; return s3.send(command); };\nconst z = () => { const command = ${put}; return getSignedUrl(s3, command); };`, []],
+    [`const a = () => { const command = ${put}; return s3.send(command); };\nconst z = () => { const command: Cmd = ${get}; return getSignedUrl(s3, command as any, { expiresIn: 60 }); };`, ['inline']],
+    [`getSignedUrl(s3, ${put});\nreturn getSignedUrl(s3, ${get}, { expiresIn: 60 });`, ['inline']],
+    [`getSignedUrl(s3, ${put});\nexport const c = () => ${get};`, ['maybe']],
+    [`let command;\nif (d) command = ${get};\nelse command = ${put};\ngetSignedUrl(s3, command);`, ['maybe']],
+    [`const command = ${get};\ns3.send(command);\ngetSignedUrl(s3, command);`, ['maybe']],
+  ]) assert.deepEqual(how(code), expected, code);
+
   const upload = "export async function up(file) {\n  return supabase.storage.from('docs').upload(key, file, { contentType: file.type });\n}\n";
   const run = (files) => {
     const dir = mkdtempSync(join(tmpdir(), 'review-u04-'));
@@ -190,11 +203,12 @@ test('FR-U04 says how the project signs its downloads: as an attachment, to open
   const u04 = (r) => { assert.deepEqual(r.findings.map((f) => `${f.rule} ${f.file}:${f.line} ${f.severity} ${f.status}`), ['FR-U04 up.ts:2 medium suspected']); return r.findings[0].note; };
   assert.equal(u04(run({ 'up.ts': upload })), undefined);
   assert.equal(u04(run({ 'up.ts': upload, 'down.ts': att })), 'downloads in this project are signed as an attachment, which the browser saves instead of opening, at down.ts:1');
-  assert.equal(u04(run({ 'up.ts': upload, 'down.ts': inl })), 'downloads in this project are signed to open in the browser with the stored type at down.ts:1');
+  assert.equal(u04(run({ 'up.ts': upload, 'down.ts': inl })), 'downloads in this project are signed without asking for an attachment, so the browser may open them, at down.ts:1');
   const both = run({ 'up.ts': upload, 'down.ts': att, 'view.ts': inl });
-  assert.equal(u04(both), 'downloads in this project are signed to open in the browser with the stored type at view.ts:1; signed as an attachment, which the browser saves instead of opening, at down.ts:1');
+  assert.equal(u04(both), 'downloads in this project are signed without asking for an attachment, so the browser may open them, at view.ts:1; signed as an attachment, which the browser saves instead of opening, at down.ts:1');
   const { renderText } = await import('../src/report.js'); const { renderMarkdown, renderSarif } = await import('../src/format.js');
-  for (const text of [renderText(both), renderMarkdown(both), JSON.parse(renderSarif(both)).runs[0].results[0].message.text]) assert.match(text, /[Nn]ote: downloads in this project are signed to open in the browser/);
+  for (const text of [renderText(both), renderMarkdown(both), JSON.parse(renderSarif(both)).runs[0].results[0].message.text]) assert.match(text, /[Nn]ote: downloads in this project are signed without asking for an attachment/);
+  assert.equal(u04(run({ 'up.ts': upload, 'down.ts': "getSignedUrl(s3, p);\nexport const c = (k) => new GetObjectCommand({ Bucket: 'b', Key: k });\n" })), 'downloads in this project are perhaps signed, though scan cannot tell whether the command is signed or only read by the server, at down.ts:2');
   // N216 b: the usual form, a name from the database.
   assert.equal(u04(run({ 'up.ts': upload, 'down.ts': 'export const a = (f) => b.createSignedUrl(f.key, 60, { download: f.name });\n' })), 'downloads in this project are signed with a download option set at run time, which asks for an attachment unless its value is empty or false, at down.ts:1');
   // N216 a: download= added to the URL after signing, in the same file or in another one.
@@ -202,7 +216,7 @@ test('FR-U04 says how the project signs its downloads: as an attachment, to open
   const set = (key) => `export const s = (u, f) => {\n  const url = new URL(u);\n  url.searchParams.set('${key}', f.name);\n  return url;\n};\n`;
   assert.equal(u04(run({ 'up.ts': upload, 'down.ts': inl + set('download') })), changed);
   assert.equal(u04(run({ 'up.ts': upload, 'down.ts': inl, 'link.ts': set('download') })), changed);
-  assert.match(u04(run({ 'up.ts': upload, 'down.ts': inl, 'link.ts': set('page') })), /signed to open in the browser/);
+  assert.match(u04(run({ 'up.ts': upload, 'down.ts': inl, 'link.ts': set('page') })), /signed without asking for an attachment/);
   assert.match(u04(run({ 'up.ts': upload, 'down.ts': att, 'link.ts': set('download') })), /signed as an attachment/); // still an attachment
   const other = run({ 'share.js': 'export const c = () => {\n  const code = Math.random().toString(36).slice(2);\n  return code;\n};\n', 'down.ts': att });
   assert.deepEqual(other.findings.map((f) => [f.rule, f.note]), [['FR-L03', undefined]]);

@@ -22,15 +22,19 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **FR-T01 from `scan` stays silent in a file that mentions `attachment` or `nosniff` anywhere.**
   In Python, `as_attachment=` and `content_disposition_type=` are judged call by call instead, so
   they do not silence the file. `prove` confirms what the browser actually receives.
-- **FR-U04 says how the project signs its downloads, but does not decide with it.** The note names
-  each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript, and whether
-  it asks for an attachment. scan cannot tell whether the upload and the download are of the same
-  bucket, so the finding keeps its severity. Public URLs and files served by a route are not in it.
-  A Supabase `download` option whose value is only known at run time is named as such: an empty
-  name, `null` or `false` leaves the option out, and the browser opens the file. Supabase also takes
-  `download=` added to the URL after signing, so when the same file writes to a URL's query or edits
-  the signed URL, or another file sets `download=`, the note says it cannot read the result. A change
-  made any other way is missed.
+- **FR-U04 says how the project signs its downloads, but does not decide with it.** The note counts
+  each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript by whether
+  it asks for an attachment, and names the first three of each kind. A `GetObjectCommand` counts
+  when it goes to `getSignedUrl` in the same file; when scan cannot follow it, the note says so.
+  The note does not read `ResponseContentType`, nor the `ContentDisposition` or content type stored
+  with the file when it was uploaded: either can change what the browser does. scan cannot tell
+  whether the upload and the download are of the same bucket, so the finding keeps its severity.
+  Public URLs and files served by a route are not in it. A Supabase `download` option whose value
+  is only known at run time is named as such: an empty name, `null` or `false` leaves the option
+  out, and nothing asks for an attachment. Supabase also takes `download=` added to the URL after
+  signing, so when the same file writes to a URL's query or edits the signed URL, or another file
+  sets `download=` and the signature did not ask for an attachment, the note says it cannot read
+  the result. A change made any other way is missed.
 - **A file with thousands of nested or unclosed calls or blocks is read only up to a point.** The
   report lists the rule, the file and the line where `scan` stopped under what it did not check.
   The point depends on the file's size, never on time, so it is the same on every machine.

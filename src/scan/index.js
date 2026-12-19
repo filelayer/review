@@ -78,13 +78,14 @@ function downloadNote(files, tooNested) {
   const elsewhere = files.some(setsDownloadParam);
   const all = files.flatMap((file) => { const { hits, cut } = runOn(signedDownloads, file); if (cut) tooNested('how downloads are signed (the note on FR-U04)', file, cut); return hits; }).map((d) => (elsewhere && d.service === 'supabase' && d.how === 'inline' ? { ...d, how: 'changed' } : d));
   const at = (how) => { const l = all.filter((d) => d.how === how).map((d) => `${d.file}:${d.line}`); return l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', '); };
-  const [attachment, inline, variable, changed, unknown] = ['attachment', 'inline', 'variable', 'changed', 'unknown'].map(at);
+  const [attachment, inline, variable, changed, unknown, maybe] = ['attachment', 'inline', 'variable', 'changed', 'unknown', 'maybe'].map(at);
   const parts = [];
-  if (inline) parts.push(`signed to open in the browser with the stored type at ${inline}`);
+  if (inline) parts.push(`signed without asking for an attachment, so the browser may open them, at ${inline}`);
   if (attachment) parts.push(`signed as an attachment, which the browser saves instead of opening, at ${attachment}`);
   if (variable) parts.push(`signed with a download option set at run time, which asks for an attachment unless its value is empty or false, at ${variable}`);
   if (changed) parts.push(`signed with a URL the code may change afterwards, so scan cannot read how the browser receives them, at ${changed}`);
   if (unknown) parts.push(`signed with options scan cannot read at ${unknown}`);
+  if (maybe) parts.push(`perhaps signed, though scan cannot tell whether the command is signed or only read by the server, at ${maybe}`);
   return parts.length ? `downloads in this project are ${parts.join('; ')}` : null;
 }
 

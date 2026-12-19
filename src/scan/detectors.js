@@ -46,7 +46,7 @@ function* calls(text, name) {
   for (const m of code.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))) {
     const open = m.index + m[0].length - 1; const end = ends.get(open) ?? text.length;
     if (!spend(end - open, m.index)) return;
-    yield { at: m.index, args: text.slice(open + 1, end) };
+    yield { at: m.index, end, args: text.slice(open + 1, end) };
   }
 }
 // Every block whose header, up to its {, matches `re`.
@@ -574,9 +574,9 @@ export const DETECTORS = [
 ];
 
 // How each signed download of the project is served, for the note on FR-U04: 'attachment' (the
-// browser saves it), 'inline' (nothing says attachment, the browser opens it), 'variable' (the download
+// browser saves it), 'inline' (the signature asks for no attachment, the browser may open it), 'variable' (the download
 // option has a value only known at run time), 'changed' (the file may change the URL after signing it)
-// or 'unknown' (options this lexical reading cannot work out). Not a detector: it raises nothing.
+// 'maybe' (a GetObjectCommand that may not be signed at all) or 'unknown' (options this lexical reading cannot work out). Not a detector: it raises nothing.
 export function signedDownloads(file) {
   if (file.kind !== 'js') return [];
   const t = prep(file); const out = [];
@@ -594,8 +594,12 @@ export function signedDownloads(file) {
     if (!prop) { add(at, 'inline'); continue; }
     add(at, downloadOption(prop[1]?.trim() ?? ''));
   }
-  const add = (at, how) => push(at, how, 's3');
-  if (/\bgetSignedUrl\s*\(/.test(t)) for (const { at, args } of calls(t, 'GetObjectCommand')) {
+  if (!/\bgetSignedUrl\s*\(/.test(t)) return out;
+  const signed = signsCommand(t);
+  for (const { at, args } of calls(t, 'GetObjectCommand')) {
+    const is = signed(at);
+    if (is === 'no') continue; // read by the server, not a download link
+    const add = (i, how) => push(i, is === 'yes' ? how : 'maybe', 's3');
     const m = /\bResponseContentDisposition\s*(?::\s*([^\n]+))?/.exec(args);
     if (!m) { add(at, /^\s*\{/.test(args) && !/\.\.\./.test(args) ? 'inline' : 'unknown'); continue; }
     const literal = /^(['"`])\s*(\w+)/.exec(m[1] ?? '');
@@ -604,8 +608,35 @@ export function signedDownloads(file) {
   return out;
 }
 
+// Whether the command built at an offset goes to getSignedUrl: 'yes', 'no' (it goes to .send) or
+// 'maybe'. It is written inside one of those calls, or kept in a name whose next use, before the name
+// gets another value, is one of them. A file often signs one command and sends another.
+function signsCommand(t) {
+  const events = new Map(); const on = (name, at, what) => { if (!events.has(name)) events.set(name, []); events.get(name).push({ at, what }); };
+  const inside = []; let reach = -1; // where getSignedUrl calls start and how far they go
+  for (const { at, end, args } of calls(t, 'getSignedUrl')) {
+    reach = Math.max(reach, end); inside.push({ at, reach });
+    const name = /^\s*([A-Za-z_$][\w$]*)\s*(?:!|\bas\b[\s\S]*)?$/.exec(splitTop(args)[1] ?? '')?.[1];
+    if (name) on(name, at, 'yes');
+  }
+  for (const m of t.matchAll(/\.send\s*\(\s*([A-Za-z_$][\w$]*)/g)) on(m[1], m.index, 'no');
+  for (const m of t.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::[^=;\n]{0,200})?=(?![=>])/g)) on(m[1], m.index, 'set');
+  for (const list of events.values()) list.sort((a, b) => a.at - b.at);
+  const last = (list, at) => { let lo = -1; let hi = list.length; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (list[mid].at <= at) lo = mid; else hi = mid; } return lo; };
+  return (at) => {
+    const before = t.slice(Math.max(0, at - 120), at);
+    if (/\.send\s*\(\s*(?:new\s+)?$/.test(before)) return 'no';
+    const i = last(inside, at); if (i >= 0 && inside[i].reach > at) return 'yes';
+    const name = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::[^=;\n]*)?=\s*(?:new\s+)?$/.exec(before)?.[1];
+    const list = name ? events.get(name) ?? [] : [];
+    const uses = new Set(); let first = null;
+    for (let j = last(list, at) + 1; j < list.length && list[j].what !== 'set'; j++) { first ??= list[j].what; uses.add(list[j].what); }
+    return first === 'no' && uses.has('yes') ? 'maybe' : first ?? 'maybe';
+  };
+}
+
 // What Supabase's download option does. true or a name asks for an attachment; false, null, undefined
-// and an empty name leave download= out of the URL, and the browser opens the file.
+// and an empty name leave download= out of the URL, and nothing asks for an attachment.
 function downloadOption(v) {
   if (/^(false|null|undefined|''|""|``)$/.test(v)) return 'inline';
   if (v === 'true' || /^'[^']+'$|^"[^"]+"$/.test(v)) return 'attachment';
