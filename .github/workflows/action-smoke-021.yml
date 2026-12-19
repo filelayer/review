@@ -1,0 +1,96 @@
+# Runs the Action, at the commit proposed as 0.2.1, on policies that are wrong on purpose.
+# It runs only when the branch 10/action-smoke-021 is pushed. No secrets, and no write permission
+# except the one code scanning needs.
+name: Action smoke test 0.2.1
+on:
+  push:
+    branches: ['10/action-smoke-021']
+permissions:
+  contents: read
+jobs:
+  stops:
+    name: A high finding and a path outside the workspace fail the step
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: high
+        continue-on-error: true
+        uses: filelayer/review@7259acd3e5af44cf11a25ab2ed9de5757410daab
+        with:
+          path: smoke-test
+          fail-on: high
+          upload-sarif: 'false'
+      - name: It failed, and the report names the file from the root of the repository
+        env:
+          OUTCOME: ${{ steps.high.outcome }}
+          SARIF: ${{ steps.high.outputs.sarif }}
+        run: |
+          test "$OUTCOME" = "failure"
+          jq -e '[.runs[0].results[] | [.ruleId, .locations[0].physicalLocation.artifactLocation.uri]] == [["FR-B01", "smoke-test/bucket-policy.json"]]' "$SARIF"
+      - id: outside
+        continue-on-error: true
+        uses: filelayer/review@7259acd3e5af44cf11a25ab2ed9de5757410daab
+        with:
+          path: ..
+          fail-on: none
+      - name: It failed without a report
+        env:
+          OUTCOME: ${{ steps.outside.outcome }}
+          SARIF: ${{ steps.outside.outputs.sarif }}
+        run: |
+          test "$OUTCOME" = "failure"
+          test -z "$SARIF"
+  two-folders:
+    name: Two folders in one job keep a report each
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: one
+        uses: filelayer/review@7259acd3e5af44cf11a25ab2ed9de5757410daab
+        with:
+          path: smoke-test
+          fail-on: none
+      - id: two
+        uses: filelayer/review@7259acd3e5af44cf11a25ab2ed9de5757410daab
+        with:
+          path: app/[id]
+          fail-on: none
+      - name: Each report has its own file names and category
+        env:
+          ONE: ${{ steps.one.outputs.sarif }}
+          TWO: ${{ steps.two.outputs.sarif }}
+        run: |
+          jq -e '.runs[0] | [.automationDetails.id, .results[].locations[0].physicalLocation.artifactLocation.uri] == ["filelayer-review/smoke-test/", "smoke-test/bucket-policy.json"]' "$ONE"
+          jq -e '.runs[0] | [.automationDetails.id, .results[].locations[0].physicalLocation.artifactLocation.uri] == ["filelayer-review/app/[id]/", "app/[id]/bucket-policy.json"]' "$TWO"
+  whole-repository:
+    name: The whole repository keeps the category it had
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: review
+        uses: filelayer/review@7259acd3e5af44cf11a25ab2ed9de5757410daab
+        with:
+          fail-on: none
+      - name: The report names both files under filelayer-review
+        env:
+          SARIF: ${{ steps.review.outputs.sarif }}
+        run: |
+          jq -e '.runs[0] | [.automationDetails.id, ([.results[].locations[0].physicalLocation.artifactLocation.uri] | sort)] == ["filelayer-review/", ["app/[id]/bucket-policy.json", "smoke-test/bucket-policy.json"]]' "$SARIF"
