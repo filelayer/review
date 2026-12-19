@@ -122,7 +122,7 @@ test('a /* or a // in the visible text of JSX hides nothing, and a real comment 
   const bad = "await supabase.storage.createBucket('docs', { public: true });\n";
   for (const before of ['<p>Only image/* files</p>;\n', '<p>src/* and lib/*</p>;\n', '<p>a/b/**</p>;\n', '<p>https://x.com</p>; ', '<p> /* </p>;\n', '<p>use /* here</p>;\n', '<p>\n  use /* here\n</p>;\n']) assert.equal(js('FR-B04/supabase-js', `const a = ${before}${bad}${before === '<p> /* </p>;\n' ? '' : '/* end */\n'}`), 'R', before);
   assert.equal(js('FR-B04/supabase-js', `const a = <p>a /* <b>x</b></p>;\n${bad}`), 'R', 'nothing closes it');
-  for (const text of [`/* ${bad} */`, `const a = b/* ${bad} */;`, `x; // ${bad}`, `/* <p>\n${bad}</p> */`]) assert.equal(js('FR-B04/supabase-js', text), '', text);
+  for (const text of [`/* ${bad} */`, `const a = b/* ${bad} */;`, `const a = b /* <p>\n${bad}</p> */;`, `x; // ${bad}`, `/* <p>\n${bad}</p> */`, `/* </p> ${bad}*/`, `const a = {/* </p> ${bad}*/};`, `f(1, /* </p> ${bad}*/ 2);`]) assert.equal(js('FR-B04/supabase-js', text), '', text);
   assert.equal(verdict('terraform', 'policy = "{\\"Statement\\":[{\\"Effect\\":\\"Allow\\",\\n\\"Principal\\": {\\"AWS\\": \\"*\\"},\\"Action\\":\\"s3:GetObject\\"}]}"'), 'N');
 });
 
@@ -141,4 +141,13 @@ test('an exported function whose callers in the file have the check is listed as
   const d = DETECTORS.find((x) => x.id === 'FR-U04/client-type');
   const { hits: [h] } = runOn(d.run, { rel: 'x', kind: 'js', text: `${list}export ${sign}${call}` });
   assert.equal(h.line, 2); assert.match(h.notChecked, /^sign is exported; .* another file may call it without/);
+});
+
+test('a name inside a string uses nothing, and a ternary declares nothing (N235)', () => {
+  const org = 'const org = req.query.workspaceId; createReadStream(org);';
+  assert.equal(js('FR-A04/request-workspace', `function members(o) { if (!isMember(o)) throw new Error(); }\n${route(`log('/members');\n${org}`)}`), 'R');
+  assert.equal(js('FR-A04/request-workspace', `function members(o) { if (!isMember(o)) throw new Error(); }\n${route(`members(req.query.workspaceId);\n${org}`)}`), '');
+  const cors = "function corsHeaders(req) {\n  return { 'Access-Control-Allow-Origin': req.headers.get('origin'), 'Access-Control-Allow-Credentials': 'true' };\n}\n";
+  assert.equal(js('FR-C02/reflected-header', `${cors}export function GET(req) { const ok = ALLOWED_ORIGINS.includes(req.headers.get('origin')); return ok ? corsHeaders(req) : {}; }\n`), '');
+  assert.equal(js('FR-A04/request-workspace', `// \`\n/* </p> \` */\n${route(org)}`), 'R', 'a stray backtick in a comment');
 });

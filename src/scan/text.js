@@ -1,9 +1,11 @@
 // Small text helpers shared by the detectors. Comments are blanked (newlines kept, so line numbers
 // stay right); strings are kept, since settings live in them.
 // A /* in the visible text of JSX: after a file type (image/*), or with a closing tag as the first tag
-// between it and its */. In a comment that holds JSX, an opening tag comes first.
+// between it and its */. In a comment that holds JSX, an opening tag comes first. One that starts a line
+// or follows { ; ( , and the like is always a comment.
 function jsxText(src, i) {
   if (/\b(?:image|video|audio|text|application|font|model|multipart)$/i.test(src.slice(Math.max(0, i - 12), i))) return true;
+  if (/(?:^|[\n{;(,=:[&|?])[ \t]*$/.test(src.slice(Math.max(0, i - 40), i))) return false;
   const part = src.slice(i + 2, i + 502); const close = part.indexOf('*/');
   return /<(\/?)[A-Za-z>]/.exec(close < 0 ? part : part.slice(0, close))?.[1] === '/';
 }

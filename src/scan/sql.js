@@ -7,6 +7,7 @@
 const cut = (s, n) => s.replace(/\s+/g, ' ').trim().slice(0, n);
 const PART = '(?:"[^"]*"|[\\w$%]+)';
 const TABLE = `(${PART}(?:\\s*\\.\\s*${PART})?)`;
+const EVERY_ROLE = new Set(['public', 'anon', 'authenticated', 'current_user', 'session_user', 'current_role', 'authenticator']);
 const SERVICE = new Set(['service_role', 'postgres', 'supabase_admin', 'supabase_storage_admin', 'dashboard_user']);
 
 /**
@@ -115,11 +116,24 @@ function closes(mask, open) {
 const LONGEST = 20_000;
 // A part that speaks of the user and of nothing else, with no value that picks one out: it is true for
 // anyone signed in. auth.jwt() ->> 'role' = 'authenticated', coalesce(auth.uid()::text, '') <> ''.
-const SQL_WORDS = new Set([...'is not null true false and or in like ilike select as from where distinct any all some array text uuid varchar json jsonb name int integer bigint boolean bool'.split(' ')]);
-function onlyTheUser(text) {
-  const rest = text.replace(/\bauth\s*\.\s*(?:uid|jwt|role|email)\s*\(\s*\)|\bcurrent_setting\s*\([^()]*\)/gi, ' ').replace(/->>?\s*'[^']*'/g, ' ');
-  if ([...rest.matchAll(/'([^']*)'/g)].some((m) => !/^(?:|authenticated|anon)$/i.test(m[1].trim()))) return false; // compared with one value
-  return [...rest.replace(/'[^']*'/g, ' ').matchAll(/[a-z_]\w*(\s*\()?/gi)].every((m) => SQL_WORDS.has(m[0].toLowerCase()) || (m[1] && PG_FUNCTIONS.has(m[0].replace(/\s*\($/, '').toLowerCase())));
+// A column (name) ties it. A claim or setting scan does not know (is_admin) ties it when it is used as
+// a yes or no; in any other use scan cannot tell.
+const SQL_WORDS = new Set('is not null true false and or in like ilike select as where distinct any all some array'.split(' '));
+const EVERYONES = /^(?:role|aud|sub|email|iss|exp|iat|session_id|aal|amr|is_anonymous|request\.jwt\.claims?(?:\.(?:role|aud|sub|email))?)$/i;
+const TYPE = '(?:text|uuid|varchar|character\\s+varying|json|jsonb|name|int|integer|bigint|boolean|bool)\\b(?:\\s*\\[\\s*\\])?';
+const CASTS = new RegExp(`::\\s*${TYPE}|\\bas\\s+${TYPE}(?=\\s*\\))`, 'gi');
+function aboutTheUser(text) {
+  const unknown = new Set(); let anonymous = false;
+  const claim = (_, key) => { if (!EVERYONES.test(key)) unknown.add(key); if (/^is_anonymous$/i.test(key)) anonymous = true; return ' '; };
+  const rest = text.replace(CASTS, ' ').replace(/->>?\s*'([^']*)'/g, claim).replace(/\bcurrent_setting\s*\(\s*'([^']*)'[^()]*\)/gi, claim)
+    .replace(/#>>?\s*'([^']*)'/g, claim).replace(/\bauth\s*\.\s*(?:uid|jwt|role|email)\s*\(\s*\)/gi, ' ');
+  const neutral = anonymous ? /^(?:|authenticated|anon|true|false)$/i : /^(?:|authenticated|anon)$/i;
+  if ([...rest.matchAll(/'([^']*)'/g)].some((m) => !neutral.test(m[1].trim()))) return 'tied'; // compared with one value
+  const word = (m) => m[0].replace(/\s*\($/, '').toLowerCase();
+  if (![...rest.replace(/'[^']*'/g, ' ').matchAll(/[a-z_]\w*(\s*\()?/gi)].every((m) => SQL_WORDS.has(word(m)) || (m[1] && PG_FUNCTIONS.has(word(m))))) return 'tied'; // a column, or a function
+  if (!unknown.size) return 'open';
+  const yes = /::\s*bool(?:ean)?\b|\bas\s+bool(?:ean)?\b/i.test(text) && !/\bnot\b|\bis\s+false\b|\bnull\b|,\s*true\b/i.test(text.replace(/\bcurrent_setting\s*\([^()]*\)/gi, ' '));
+  return yes ? 'tied' : { unknown: `it uses ${[...unknown].slice(0, 3).join(', ')} from the token or a setting, and scan does not know who has it` };
 }
 
 // Does a condition tie the row to the user? 'tied', 'open', or {unknown: why}.
@@ -146,10 +160,10 @@ function judge(text, mask, depth = 0) {
   }
   const ties = /\bauth\s*\.\s*(uid|jwt)\s*\(|\bcurrent_setting\s*\(|\bauth\s*\.\s*role\s*\(\s*\)\s*=\s*'service_role'|\bowner(_id)?\s*=/i.test(text);
   if (whole) return { unknown: 'it uses CASE' };
-  if (ties) return onlyTheUser(text) ? 'open' : 'tied';
+  if (ties) return aboutTheUser(text);
   const calls = projectFunctionCalls(text);
   if (calls.length) return { unknown: calls.join(', '), calls };
-  if (/\bfoldername\s*\(/i.test(text)) return { unknown: 'a folder name that is not the user\'s id' };
+  if (/\b(?:foldername|filename)\s*\(/i.test(text)) return { unknown: 'a folder or file name that is not the user\'s id' };
   if (/\bselect\b/i.test(text)) return { unknown: 'a query on another table that does not name the user, so it depends on the policies of that table' };
   return 'open';
 }
@@ -192,6 +206,8 @@ export function storagePolicies(views) {
     const command = alter ? 'all' : (/\bfor\s+(select|insert|update|delete|all)\b/i.exec(before)?.[1] ?? 'all').toLowerCase();
     // What a user may change a row of their own into (UPDATE ... WITH CHECK) opens nothing by itself.
     const counts = [clauses.using, clauses.using && command !== 'all' ? null : clauses.check].filter(Boolean);
+    const own = roles.filter((x) => !SERVICE.has(x) && !EVERY_ROLE.has(x));
+    if (counts.includes('open') && own.length && !roles.some((x) => EVERY_ROLE.has(x))) { unknown(s.at, `policy on storage.objects for the role ${own.join(', ')}`, `it checks no user, and scan does not know who has the role ${own.join(', ')}`); continue; }
     if (counts.includes('open')) { out.push({ at: s.at, evidence: `policy on storage.objects for ${command} checks no user: ${s.shown}` }); continue; }
     const doubt = counts.find((c) => c.unknown); if (!doubt) continue;
     if (doubt.calls) unknown(s.at, `policy on storage.objects depends on ${doubt.unknown}`, `whether it checks the user depends on ${doubt.unknown}, whose body scan does not read`);

@@ -9,12 +9,16 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - FR-B05 reports more conditions that only ask for someone signed in: the role in the token or in
   `current_setting` compared with `authenticated`, `auth.uid()::text is not null`, and
   `coalesce(auth.uid()::text, '') <> ''`.
+- FR-B05 lists as not checked, and no longer reports, a policy for a database role of the project
+  (`to manager`) and one for a fixed file name.
 - FR-A04, FR-C02, FR-T01 and FR-U04 no longer report a function in JavaScript when every place in
   the file that calls or wraps it has the check, nor a class whose decorator has it. If that
   function is exported, it is listed as not checked: another file may call it without the check.
-  They also read Fastify's `addHook`.
-- A bucket policy written as escaped text in Terraform is listed as not checked.
-- `image/*` and similar text in JSX no longer hides the code after it.
+  FR-A04, FR-T01 and FR-U04 also read Fastify's `addHook`.
+- A bucket policy that names everyone (`*`), written as escaped text in JSON or Terraform, is listed
+  as not checked.
+- `image/*` and other file types in JSX text no longer hide the code after them. The cases left are in
+  LIMITATIONS.md.
 
 ## 0.2.0
 

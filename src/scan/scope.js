@@ -16,7 +16,7 @@ export function jsScopes(text, code, ends) {
   for (const o of opens) {
     if (code[o] !== '{') continue;
     const before = code.slice(Math.max(0, o - 300), o);
-    const m = /(\)|[\w$]+)\s*(?::\s*[^;{}()=]{1,200}?)?\s*(=>)?\s*$/.exec(before); if (!m || (m[1] !== ')' && !m[2])) continue;
+    const m = /(\)|[\w$]+)\s*(?::\s*[\w$'"[<][^;{}()=]{0,200}?)?\s*(=>)?\s*$/.exec(before); if (!m || (m[1] !== ')' && !m[2])) continue;
     const close = o - before.length + m.index; let start = m[1] === ')' ? opener.get(close) : close; if (start === undefined) continue;
     const head = code.slice(Math.max(0, start - 200), start); let name;
     if (m[2]) name = /([\w$]+)\s*(?::[^=;]{0,150})?[=:]\s*(?:async\s*)?(?:<[^<>]*>\s*)?$/.exec(head)?.[1];
@@ -47,18 +47,18 @@ export function jsScopes(text, code, ends) {
     if (!spend(near.length, at)) return null;
     const around = near.filter((u) => u.start <= at && at <= u.end);
     const key = `${from}:${around.map((u) => u.start)}:${middleware}`; if (cache.has(key)) return cache.get(key);
-    let own = ''; let pos = from; // the statement without the other functions and routes in it
-    for (const u of near) { if (around.includes(u) || u.start < pos) continue; own += text.slice(pos, u.start); pos = u.end + 1; }
-    own += text.slice(pos, to); if (!spend(own.length, at)) return null;
-    const parts = [own]; const taken = new Set([from]); let last = [own];
+    let own = ''; let ownCode = ''; let pos = from; // the statement without the other functions and routes in it
+    for (const u of near) { if (around.includes(u) || u.start < pos) continue; own += text.slice(pos, u.start); ownCode += code.slice(pos, u.start); pos = u.end + 1; }
+    own += text.slice(pos, to); ownCode += code.slice(pos, to); if (!spend(own.length, at)) return null;
+    const parts = [own]; const taken = new Set([from]); let last = [ownCode]; // names are looked up where strings are blank
     const mine = new Set([nameAt.get(from), ...around.map((u) => u.name)]); // its own name names no other function
     while (last.length) {
       const next = [];
       for (const part of last) for (const m of part.matchAll(/(\bthis\s*\.\s*|\.\s*)?(?<![\w$])([A-Za-z_$][\w$]*)/g)) for (const d of declared.get(m[2]) ?? []) {
         if (taken.has(d.from) || mine.has(m[2]) || (d.from <= at && at < d.to) || (d.method && m[1]?.startsWith('.') && COMMON.has(m[2]))) continue;
-        taken.add(d.from); if (!spend(d.to - d.from, at)) return null; next.push(text.slice(d.from, d.to));
+        taken.add(d.from); if (!spend(d.to - d.from, at)) return null; parts.push(text.slice(d.from, d.to)); next.push(code.slice(d.from, d.to));
       }
-      parts.push(...next); last = next;
+      last = next;
     }
     if (middleware) for (const [a, b] of applied) { if (!spend(b - a, at)) return null; parts.push(text.slice(a, b)); }
     const all = spoken(parts); all.units = around; cache.set(key, all); return all;

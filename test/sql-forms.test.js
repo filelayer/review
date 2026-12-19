@@ -38,6 +38,26 @@ const FORMS = [
  ['-', 'uid in a column', `create policy a on storage.objects using (auth.uid()::text = any(shared_with));`],
  ['-', 'uid passed to a function', `create policy a on storage.objects using (public.is_member(auth.uid()));`],
  ['-', 'folder by path', `create policy a on storage.objects using (name like auth.uid()::text || '/%');`],
+ ['-', 'path is the user', `create policy a on storage.objects using (name = auth.uid()::text);`],
+ ['-', 'path starts with the user', `create policy a on storage.objects using (starts_with(name, auth.uid()::text));`],
+ ['-', 'user in the path', `create policy a on storage.objects using (position(auth.uid()::text in name) = 1);`],
+ ['-', 'admin claim', `create policy a on storage.objects using ((auth.jwt() ->> 'is_admin')::boolean);`],
+ ['-', 'admin claim, coalesce and app_metadata', `create policy a on storage.objects using (coalesce((auth.jwt() -> 'app_metadata' ->> 'is_admin')::boolean, false));`],
+ ['-', 'admin claim is true', `create policy a on storage.objects using ((auth.jwt() ->> 'is_admin')::boolean is true);`],
+ ['-', 'admin setting', `create policy a on storage.objects using (current_setting('app.is_admin', true)::boolean);`],
+ ['N', 'claim by path', `create policy a on storage.objects using ((auth.jwt() #>> '{app_metadata,team}') is not null);`],
+ ['-', 'uid equal to id', `create policy a on storage.objects using (id = auth.uid());`],
+ ['R', 'sub is not null', `create policy a on storage.objects using ((auth.jwt() ->> 'sub') is not null);`],
+ ['R', 'cast with as', `create policy a on storage.objects using (cast(auth.uid() as text) <> '');`],
+ ['R', 'claims setting', `create policy a on storage.objects using ((current_setting('request.jwt.claims', true)::json ->> 'role') = 'authenticated');`],
+ ['N', 'claim scan does not know', `create policy a on storage.objects using ((auth.jwt() ->> 'plan') is not null);`],
+ ['N', 'unknown claim is false', `create policy a on storage.objects using ((auth.jwt() ->> 'is_banned')::boolean is false);`],
+ ['N', 'unknown setting is not null', `create policy a on storage.objects using (current_setting('app.user_id', true) is not null);`],
+ ['N', 'unknown claim, true by default', `create policy a on storage.objects using (coalesce((auth.jwt() ->> 'is_admin')::boolean, true));`],
+ ['-', 'unknown claim equal to a column', `create policy a on storage.objects using ((auth.jwt() ->> 'org_id') = (storage.foldername(name))[1]);`],
+ ['-', 'unknown claim equal to a value', `create policy a on storage.objects using ((auth.jwt() ->> 'is_admin') = 'true');`],
+ ['R', 'anyone not anonymous', `create policy a on storage.objects using ((select (auth.jwt() ->> 'is_anonymous')::boolean) is false);`],
+ ['R', 'anyone not anonymous, as text', `create policy a on storage.objects using ((auth.jwt() ->> 'is_anonymous') = 'false');`],
  ['R', 'using open, check tied', `create policy a on storage.objects for all using (true) with check (auth.uid() = owner);`],
  ['R', 'using tied, check open, all', `create policy a on storage.objects for all using (auth.uid() = owner) with check (bucket_id = 'docs');`],
  ['-', 'update as in the Supabase docs', `create policy a on storage.objects for update using ((select auth.uid()) = owner_id) with check (bucket_id = 'docs');`],
@@ -98,4 +118,33 @@ test('the reason names what the policy depends on, and exists is not a function'
   const why = (cond) => hitsOf(`create policy a on storage.objects using (${cond});`)[0].notChecked;
   assert.match(why('exists (select 1 from public.docs d where d.path = name)'), /depends on the policies of that table/);
   assert.match(why('exists (select 1 from public.docs d where public.is_member(d.team))'), /depends on public\.is_member, whose body/);
+});
+
+// The policies of Supabase's own documentation, read on 19 December 2026 (storage: access control,
+// ownership, helper functions, custom roles, quickstart; database: row level security; auth: MFA and
+// anonymous sign-ins). Those written there for another table are put on storage.objects here.
+const on = (rest) => `create policy "p" on storage.objects ${rest};`;
+for (const [want, sql] of [
+  ['-', on("for insert to authenticated with check ( bucket_id = 'b' and (storage.foldername(name))[1] = (select auth.jwt()->>'sub') )")],
+  ['-', on("for select to authenticated using ( bucket_id = 'b' and (select auth.jwt()->>'sub') = owner_id )")],
+  ['-', on('for delete to authenticated using ( owner_id = (select auth.uid()::text) )')],
+  ['-', on("for select to authenticated using ( storage.allow_only_operation('object.list') and owner_id = (select auth.uid()::text) )")],
+  ['-', on("for select to authenticated using ( storage.allow_any_operation(ARRAY[ 'object.list', 'storage.object.get_authenticated' ]) and owner_id = (select auth.uid()::text) )")],
+  ['-', on('for select to authenticated using ( (select auth.uid()) = user_id )')],
+  ['-', on('for update to authenticated using ( (select auth.uid()) = user_id ) -- checks the existing row\n with check ( (select auth.uid()) = user_id )')],
+  ['-', on('for select to authenticated using ( (select auth.uid()) in (buyer_id, seller_id) )')],
+  ['-', on("to authenticated using ( team_id = any ( array( select (jsonb_array_elements_text((select auth.jwt()) -> 'app_metadata' -> 'teams'))::uuid ) ) )")],
+  ['-', on("to authenticated using ( exists ( select 1 from roles_table where (select auth.uid()) = user_id and role = 'good_role' ) )")],
+  ['-', on('for select to authenticated using ( exists ( select 1 from list_members m where m.list_id = lists.id and m.user_id = (select auth.uid()) ) )')],
+  ['-', on("as restrictive to authenticated using ((select auth.jwt()->>'aal') = 'aal2')")],
+  ['-', on("as restrictive -- very important!\n to authenticated using (array[(select auth.jwt()->>'aal')] <@ ( select case when created_at >= '2022-12-12T00:00:00Z' then array['aal2'] else array['aal1', 'aal2'] end as aal from auth.users where (select auth.uid()) = id))")],
+  ['N', on('to authenticated using ( (select private.has_good_role()) )')], ['N', on('for select to authenticated using ( id in (select private.user_list_ids()) )')],
+  ['N', on("for select to manager using ( bucket_id = 'teams' )")], ['N', on("for select to public using ( storage.filename(name) = 'favicon.ico' )")],
+  ['N', on("for insert to authenticated with check ( (storage.foldername(name))[1] = 'private' )")], ['N', on('using ( auth.uid() is null or auth.uid() = user_id )')],
+  ['R', on("for select using ( bucket_id = 'public' )")], ['R', on("for insert to authenticated with check ( bucket_id = 'b' )")], ['R', on("for insert to authenticated with check ( bucket_id = 'cats' and storage.extension(name) = 'png' )")],
+  ['R', on('for select to authenticated, anon using ( true )')], ['R', on("for select to manager, authenticated using ( bucket_id = 'teams' )")],
+  ['-', 'create policy "Anyone can read announcements" on public.announcements for select to anon, authenticated using ( true );'],
+]) test(`Supabase documentation: ${sql.slice(38, 130).replace(/\s+/g, ' ')}`, () => {
+  const hits = hitsOf(sql);
+  assert.equal(hits.some((h) => !h.notChecked) ? 'R' : hits.length ? 'N' : '-', want, JSON.stringify(hits));
 });

@@ -24,11 +24,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   or Python code.
 - **FR-A04, FR-T01, FR-U04 and FR-C02 look for the check in the route and in what it uses.** A
   membership test, an attachment header or an allow-list counts when it is in the same function or
-  route, in a function or constant of the same file that it names, or (FR-A04 and FR-T01) in
-  middleware added with `.use(`. One in another route of the file does not count. A check imported
-  from another file under a name scan does not know is not seen, so the finding may be wrong.
-  Several handlers inside one object or call that scan does not recognise as routes are read as
-  one.
+  route, in a function or constant of the same file that it names, or (FR-A04, FR-T01 and FR-U04)
+  in middleware added with `.use(` or Fastify's `addHook`. FR-C02 does not read middleware. One in
+  another route of the file does not count. A check imported from another file under a name scan
+  does not know is not seen, so the finding may be wrong. Several handlers inside one object or
+  call that scan does not recognise as routes are read as one.
 - **A check in the function that calls or wraps this one counts only if every place in the same
   file that names the function has it** (FR-A04, FR-U04, FR-C02 and FR-T01 in JavaScript). If the
   function is also exported, it is listed as not checked, because another file may call it without
@@ -65,23 +65,25 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   rows whose `public` is not a literal are listed as not checked.
 - **FR-B05 looks for a tie to the user, it does not prove the condition.** A part of the condition
   that uses `auth.uid()`, `auth.jwt()`, `current_setting()` or compares `owner` counts as checking
-  the user, except `auth.uid() is not null`, which only says that someone is signed in. So
-  `auth.uid() = auth.uid()`, or an `or true` inside a subquery that names the user, is missed. A
-  policy that passes `auth.uid()` to a function counts as checking the user. For `for update`, only
-  `using` is judged, not `with check`.
+  the user, except conditions that only say someone is signed in, such as `auth.uid() is not null`
+  or the token's role compared with `authenticated`. So an `or true` inside a subquery that names
+  the user is missed. A policy that passes `auth.uid()` to a function counts as checking the user.
+  For `for update`, only `using` is judged, not `with check`.
 - **What FR-B05 cannot decide is listed as not checked, with the reason:** a function of the
   project (schema-qualified, like `public.is_member`, or not a known PostgreSQL function), whose
-  body scan does not read; an `or` with one side that does not check the user; a folder name that
-  is not the user's id; a query on another table that does not name the user; and `case`.
+  body scan does not read; an `or` with one side that does not check the user; a folder or file
+  name that is not the user's id; a claim of the token or a setting that scan does not know, unless
+  it is compared with a value or a column or used as a yes or no; a database role of the project; a
+  query on another table that does not name the user; and `case`.
 - **A table without its schema (`on objects`) counts as `storage` only if the same file puts
   `storage` in `search_path`.**
 - **A bucket policy written as escaped text inside a JSON or Terraform string is listed as not
   checked when it names everyone (`*`).** scan does not read it. Policies in `jsonencode`, a
   heredoc or `aws_iam_policy_document` are read.
 - **A `/*` in the visible text of JSX can hide code in silence.** scan recognises `image/*` and
-  other file types, one whose next tag, in the 500 characters after it, is a closing one, and one
-  that nothing closes. Any other, with a `*/` later in the file, is taken for a comment up to
-  there.
+  other file types, one whose next tag, in the 500 characters after it, is a closing one (unless
+  the `/*` starts a line or follows a sign such as `{` or a comma), and one that nothing closes.
+  Any other, with a `*/` later in the file, is taken for a comment up to there.
 - **Detectors are lexical.** They do not follow variables or calls across files, and they never load
   the project's own parser or code. That keeps the reviewer from running code it reviews and lets it
   run with no install, at the cost of missing indirect cases.
