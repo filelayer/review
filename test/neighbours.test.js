@@ -163,3 +163,26 @@ test('FR-C02 counts middleware that refuses other origins, and not one that only
     ['R', 'app.use(cors({ origin: ALLOWED_ORIGINS }));\n'], ['R', "app.use((req, res, next) => { if (!req.user) return res.sendStatus(401); next(); });\nconst a = ALLOWED_ORIGINS.length;\n"],
   ]) assert.equal(js('FR-C02/reflected-header', before + bad), want, before);
 });
+
+test('FR-C02: the refusal depends on the list, and the middleware comes before the route (N240)', () => {
+  const bad = "app.get('/x', (req, res) => {\n  res.set({ 'Access-Control-Allow-Origin': req.headers.origin,\n 'Access-Control-Allow-Credentials': 'true' });\n});\n";
+  const use = (body) => `app.use((req, res, next) => {\n  const origin = req.headers.origin;\n  ${body}\n});\n`; const ok = 'ALLOWED_ORIGINS.includes(origin)';
+  for (const [want, body] of [
+    ['R', `if (${ok}) res.set('Vary', 'Origin');\n  if (!req.user) return res.sendStatus(401);\n  next();`], ['R', `if (!req.user) return res.sendStatus(401);\n  if (${ok}) res.set('Vary', 'Origin');\n  next();`],
+    ['R', `if (${ok}) return next();\n  if (!req.user) return res.sendStatus(401);\n  next();`], ['R', `if (!req.user && !${ok}) return res.sendStatus(403);\n  next();`], ['R', `if (${ok} && !req.user) return res.sendStatus(401);\n  next();`],
+    ['R', `if (${ok}) res.set('Vary', 'Origin');\n  verify(req).then(next).catch(() => res.sendStatus(401));`], ['R', `if (${ok}) return res.sendStatus(403);\n  next();`], ['R', `if (!ALLOWED_ORIGINS) throw new Error('no list');\n  next();`], ['R', `if (!${ok}) { if (!req.user) return res.sendStatus(401); }\n  next();`], ['R', `${ok} ? res.sendStatus(403) : next();`],
+    ['', `if (origin && !${ok}) return res.status(403).end();\n  next();`], ['', `if (!origin || ${ok}) return next();\n  return res.sendStatus(403);`], ['', `if (${ok}) { next(); } else { res.sendStatus(403); }`], ['', `if (ALLOWED_ORIGINS.indexOf(origin) === -1) {\n    return res.sendStatus(403);\n  }\n  next();`],
+    ['', `const known = ${ok};\n  if (!known) return res.sendStatus(403);\n  next();`], ['', `if (!isKnown(origin)) return res.sendStatus(403);\n  next();`], ['', `!${ok} ? res.sendStatus(403) : next();`], ['', `${ok}\n    ? next()\n    : next(new Error('origin'));`],
+  ]) assert.equal(js('FR-C02/reflected-header', `function isKnown(o) { return ALLOWED_ORIGINS.includes(o); }\n${use(body)}${bad}`), want, body);
+  const good = use(`if (!${ok}) return res.sendStatus(403);\n  next();`); const helper = "function headers(req) { return { 'Access-Control-Allow-Origin': req.headers.origin, 'Access-Control-Allow-Credentials': 'true' }; }\n"; const call = "app.get('/y', (req, res) => { res.set(headers(req)); });\n";
+  for (const [want, text] of [['', good + bad], ['R', bad + good], ['', helper + good + call], ['R', helper + call + good], ['R', helper + call + good + call.replace('/y', '/z')]]) assert.equal(js('FR-C02/reflected-header', text), want, text);
+});
+
+test('reading middleware for a list takes time in proportion to the file', () => {
+  const ok = 'ALLOWED_ORIGINS.includes(origin)'; const d = DETECTORS.find((x) => x.id === 'FR-C02/reflected-header');
+  const bad = "app.get('/x', (req, res) => { res.set({ 'Access-Control-Allow-Origin': req.headers.origin, 'Access-Control-Allow-Credentials': 'true' }); });\n";
+  for (const unit of [`${ok} ? a : b;\n`, `${ok} `, `if (!${ok}) { `, `if (${ok}) return;\n`]) {
+    const started = performance.now(); verdict('js', `app.use((req, res, next) => {\n${unit.repeat(8000)}${unit.includes('{ ') ? '}'.repeat(8000) : ''}});\n${bad}`, d);
+    assert.ok(performance.now() - started < 5000, `${unit} took ${Math.round(performance.now() - started)} ms`);
+  }
+});

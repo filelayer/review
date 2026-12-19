@@ -25,12 +25,14 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **FR-A04, FR-T01, FR-U04 and FR-C02 look for the check in the route and in what it uses.** A
   membership test, an attachment header or an allow-list counts when it is in the same function or
   route, in a function or constant of the same file that it names, or (FR-A04, FR-T01 and FR-U04)
-  in middleware added with `.use(` or Fastify's `addHook`. For FR-C02, middleware counts only if it
-  refuses the request (a 401 or 403, or an error) and is for every path: one that only sets headers
-  does not, because the route can set them again. One in another route of the file does not count.
-  A check imported from another file under a name scan does not know is not seen, so the finding
-  may be wrong. Several handlers inside one object or call that scan does not recognise as routes
-  are read as one.
+  in middleware added with `.use(` or Fastify's `addHook`. For these three, middleware for one
+  path, such as `app.use('/admin', ...)`, counts for every route of the file, so a route outside it
+  is missed in silence. For FR-C02, middleware counts only if it comes before the route, is for
+  every path, and refuses (with a 401 or 403, or an error) an origin that is not in the list: one
+  that only sets headers does not, because the route can set them again. One in another route of
+  the file does not count. A check imported from another file under a name scan does not know is
+  not seen, so the finding may be wrong. Several handlers inside one object or call that scan does
+  not recognise as routes are read as one.
 - **A check in the function that calls or wraps this one counts only if every place in the same
   file that names the function has it** (FR-A04, FR-U04, FR-C02 and FR-T01 in JavaScript). If the
   function is also exported, it is listed as not checked, because another file may call it without
@@ -71,12 +73,13 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   or the token's role compared with `authenticated`. A claim of the token compared with a value or
   a column, or used as a yes or no, also counts as checking the user, whoever can have it, except
   `user_metadata`, which users can change themselves and scan reports. `raw_user_meta_data` is
-  reported only in a query on `auth.users` alone, without `raw_app_meta_data`. scan also reports
-  the conditions it knows almost everyone meets, such as `email_verified`, `aal1`, the email
-  provider, or the token's `role` being other than `service_role`. Any other value that many users
-  share, such as `plan` compared with `free`, is missed in silence. An `or true` inside a subquery
-  that names the user is missed. A policy that passes `auth.uid()` to a function counts as checking
-  the user. For `for update`, only `using` is judged, not `with check`.
+  reported only in a query on `auth.users` alone, without `raw_app_meta_data`. Any other query on
+  it is missed in silence. scan also reports the conditions it knows almost everyone meets, or
+  anyone can meet by signing up that way, such as `email_verified`, `aal1`, a sign-in provider
+  other than SSO, or the token's `role` being other than `service_role`. Any other value that many
+  users share, such as `plan` compared with `free`, is missed in silence. An `or true` inside a
+  subquery that names the user is missed. A policy that passes `auth.uid()` to a function counts as
+  checking the user. For `for update`, only `using` is judged, not `with check`.
 - **What FR-B05 cannot decide is listed as not checked, with the reason:** a function of the
   project (schema-qualified, like `public.is_member`, or not a known PostgreSQL function), whose
   body scan does not read; an `or` with one side that does not check the user; a folder or file

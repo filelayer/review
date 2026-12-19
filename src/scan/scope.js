@@ -39,22 +39,25 @@ export function jsScopes(text, code, ends) {
   starts.forEach((from, i) => { const m = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:const|let|var|function\s*\*?|class)\s+([\w$]+)/.exec(code.slice(from, from + 200)); if (m) { nameAt.set(from, m[1]); declare(m[1], from, starts[i + 1] ?? code.length); } });
   for (const u of units) if (u.name) declare(u.name, u.start, u.end + 1, true);
   const applied = starts.map((from, i) => [from, starts[i + 1] ?? code.length]).filter(([from]) => /^\s*[\w$]+\s*\.\s*(?:use|addHook)\s*\(/.test(code.slice(from, from + 100)));
-  // Middleware for every path that refuses requests: with the functions of this file it names. One that only
-  // sets headers does not count, because the route can set them again.
+  // Middleware for every path that refuses a request because of a list (`list` finds the test of it): its
+  // text and that of the functions of this file it names. One that only sets headers does not count,
+  // because the route can set them again, nor one that refuses for another reason.
   let refusing = null;
-  const refuses = (spend, at) => {
+  const refuses = (list, spend, at) => {
     if (refusing) return refusing;
-    const found = [];
+    const found = []; const names = new Set(); // what holds the answer of the list: const ok = LIST.includes(o)
+    for (const m of text.matchAll(/\b(?:(?:const|let|var)\s+([\w$]+)\s*=(?!=)|function\s+([\w$]+)\s*\([^()]*\)\s*\{\s*return\b)([^;\n]{0,300})/g)) if (list.test(m[3]) && !/=>\s*\{/.test(m[3]) && asks(m[3], list) === 1) names.add(m[1] ?? m[2]);
+    const test = names.size ? new RegExp(`${list.source}|(?<![\\w$.])(?:${[...names].map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`, 'i') : list;
     for (const [a, b] of applied) {
       if (/^\s*[\w$]+\s*\.\s*use\s*\(\s*(['"`])(?!\/?\*?\1)/.test(text.slice(a, a + 200))) continue;
-      const parts = [text.slice(a, b)]; if (!spend(b - a, at)) return null;
-      for (const n of new Set([...code.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].map((m) => m[0]))) for (const d of declared.get(n) ?? []) { if (d.from >= a && d.from < b) continue; if (!spend(d.to - d.from, at)) return null; parts.push(text.slice(d.from, d.to)); }
-      const all = parts.join('\n'); if (/\b40[13]\b|\bthrow\b|\bnew\s+Error\b|\b[fF]orbidden\b/.test(all)) found.push(all);
+      const spans = [[a, b]]; if (!spend(b - a, at)) return null;
+      for (const n of new Set([...code.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].map((m) => m[0]))) for (const d of declared.get(n) ?? []) { if (d.from >= a && d.from < b) continue; if (!spend(d.to - d.from, at)) return null; spans.push([d.from, d.to]); }
+      if (spans.some(([from, to]) => refusesBy(text, code, ends, from, to, test))) found.push([a, spans.map(([from, to]) => text.slice(from, to)).join('\n')]);
     }
     return (refusing = found);
   };
   const cache = new Map();
-  const scopeAt = (at, spend, { middleware = false } = {}) => {
+  const scopeAt = (at, spend, { middleware = false, list = null } = {}) => {
     const s = index(starts, at); const from = starts[s]; const to = starts[s + 1] ?? text.length;
     let first = index(unitStarts, from); while (first < units.length && units[first].start < from) first++;
     const near = []; for (let i = first; i < units.length && units[i].start < to; i++) near.push(units[i]);
@@ -74,7 +77,7 @@ export function jsScopes(text, code, ends) {
       }
       last = next;
     }
-    if (middleware === 'refuses') { const found = refuses(spend, at); if (!found) return null; parts.push(...found); }
+    if (middleware === 'refuses') { const found = refuses(list, spend, at); if (!found) return null; for (const [a, said] of found) if (a < from) parts.push(said); } // only what runs before it
     else if (middleware) for (const [a, b] of applied) { if (!spend(b - a, at)) return null; parts.push(text.slice(a, b)); }
     const all = spoken(parts); all.units = around; cache.set(key, all); return all;
   };
@@ -113,6 +116,36 @@ export function jsScopes(text, code, ends) {
     return false;
   };
   return (at, spend, options) => { const own = scopeAt(at, spend, options); return own === null ? null : (re) => says(at, spend, options, re); };
+}
+
+const REFUSAL = /\b40[13]\b|\bthrow\b|\bnew\s+Error\b|\bforbidden\b/i;
+// What a condition asks of a list: 1 that the origin is in it, -1 that it is not, 0 something else as well.
+function asks(condition, list) {
+  const parts = condition.split(/&&|\|\|/); const i = parts.findIndex((p) => list.test(p));
+  if (i < 0 || parts.some((p, j) => j !== i && !/origin/i.test(p))) return 0;
+  const before = parts[i].slice(0, parts[i].search(list));
+  return /!\s*(?:\(\s*)?[\w$.]*$/.test(before) !== /={2,3}\s*(?:false|-\s*1)\b|<\s*0\b/.test(parts[i]) ? -1 : 1;
+}
+// Does the code between two places refuse what is not in the list? By an if, its else, what follows an if
+// that returns, or a ternary.
+function refusesBy(text, code, ends, from, to, list) {
+  const says = (a, b) => { const s = text.slice(a, Math.min(b, a + 2000)); const at = s.search(REFUSAL); return at >= 0 && !/\bif\s*\(/.test(s.slice(0, at)); };
+  const until = (i, stop, last = Math.min(to, i + 2000)) => { while (i < last && !stop.test(code[i])) i = ends.has(i) ? ends.get(i) + 1 : i + 1; return Math.min(i, to); };
+  const body = (i) => { while (i < to && /\s/.test(code[i])) i++; return [i, code[i] === '{' && ends.has(i) ? ends.get(i) + 1 : until(i, /[;\n}]/)]; };
+  for (const m of code.slice(from, to).matchAll(/\bif\s*\(/g)) {
+    const open = from + m.index + m[0].length - 1; const close = ends.get(open); if (close === undefined || close - open > 500) continue;
+    const condition = text.slice(open + 1, close); if (!list.test(condition)) continue;
+    const want = asks(condition, list); if (!want) continue;
+    const [a, b] = body(close + 1); if (want < 0) { if (says(a, b)) return true; continue; }
+    const other = /^[\s;]*else\b/.exec(code.slice(b, b + 100));
+    if (other ? says(...body(b + other[0].length)) : /\breturn\b/.test(code.slice(a, Math.min(b, a + 2000))) && says(b, Math.min(to, b + 2000))) return true;
+  }
+  for (const m of text.slice(from, to).matchAll(new RegExp(list.source, 'gi'))) {
+    const at = from + m.index; const q = until(at, /[?;,)}]/, Math.min(to, at + 500)); if (code[q] !== '?' || /[.?]/.test(code[q + 1]) || q - at > 500) continue;
+    const first = Math.max(from, at - 200); let start = at; while (start > first && !/[;,({=>]/.test(code[start - 1])) start--; const want = asks(text.slice(start, q), list); if (!want) continue;
+    const colon = until(q + 1, /[:;]/); if (code[colon] === ':' && (want < 0 ? says(q + 1, colon) : says(colon + 1, until(colon + 1, /[;,)}]/)))) return true;
+  }
+  return false;
 }
 
 // Back from a method's name over its modifiers and decorators.
