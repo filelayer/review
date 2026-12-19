@@ -3,8 +3,10 @@
 // has to argue with costs more than one it does not raise. Every detector has a bad and a good
 // fixture under test/fixtures/<rule>/, and tools/check-mutation.mjs removes each detector in turn
 // and requires its bad fixture to stop raising the rule.
-import { blankStrings, blankJsComments, blankHashComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, closings, evalNumber, numericConsts } from './text.js';
+import { blankStrings, lexJs, blankHashComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, closings, evalNumber, numericConsts } from './text.js';
 import { sqlViews, storagePolicies, publicBuckets } from './sql.js';
+import { bucketPolicies, yamlMapping } from './policy.js';
+import { jsScopes, pyScopes } from './scope.js';
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -16,11 +18,27 @@ const views = new WeakMap();
 const sql = (file) => { if (!views.has(file)) views.set(file, sqlViews(file.text)); return views.get(file); };
 const sqlHits = (file, read) => read(sql(file)).map(({ at, evidence, notChecked }) => hit(sql(file).text, at, evidence, notChecked ? { notChecked } : {}));
 
+const read = new WeakMap();
+const js = (file) => { if (!read.has(file)) read.set(file, lexJs(file.text)); return read.get(file); };
+// The code that speaks for a position: its route or function and what that uses (src/scan/scope.js).
+const scopes = new WeakMap();
+function speaksFor(file, at, options) {
+  if (!scopes.has(file)) scopes.set(file, file.kind === 'js' ? jsScopes(js(file).text, js(file).code, js(file).ends) : pyScopes(prep(file)));
+  return scopes.get(file)(at, spend, options);
+}
+const ORIGIN_LIST = /allowed(Origins)?\s*\.(includes|has)\(|ALLOWED_ORIGINS/i;
+const MEMBER_CHECK = /\b(isMember|membership|memberships|members\.find|assertMember|requireMember|hasAccess|checkAccess|authorize|can\(|ability|permission)/i;
+const TYPE_LIST = /\b(ALLOWED_TYPES|allowedTypes|allowedMimeTypes|ALLOWED_MIME|acceptedTypes)\b|\.includes\(\s*\w*[tT]ype\s*\)/;
+// "attachment" where it is a header's value or asks for one, not a table or a path called attachments.
+const SAYS_ATTACHMENT = /['"`]\s*attachment(?![\w/-])|disposition[^\n]{0,80}\battachment\b|\.attachment\s*\(|\bcontentDisposition\s*\(|nosniff/i;
+
 // Strips comments once per file and kind.
 const prepared = new WeakMap();
+let current = null; // the file being read, for calls()
 function prep(file) {
+  current = file;
   if (!prepared.has(file)) {
-    const t = file.kind === 'js' ? blankJsComments(file.text)
+    const t = file.kind === 'js' ? js(file).text
       : file.kind === 'sql' ? sql(file).text
       : file.kind === 'python' ? blankPyComments(file.text)
       : file.kind === 'terraform' || file.kind === 'yaml' || file.kind === 'firebase' ? blankHashComments(file.text)
@@ -46,6 +64,7 @@ export function runOn(run, file) {
 
 const codeOnly = new Map();
 function* calls(text, name) {
+  if (current?.kind === 'js' && js(current).text === text) { if (!codeOnly.has(text)) codeOnly.set(text, js(current)); }
   if (!codeOnly.has(text)) { if (codeOnly.size > 50) codeOnly.clear(); codeOnly.set(text, { code: blankStrings(text), ends: closings(text) }); }
   const { code, ends } = codeOnly.get(text);
   for (const m of code.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))) {
@@ -73,7 +92,7 @@ export const DETECTORS = [
         if (/PutObject|UploadPart|createPresignedPost/.test(args)) continue;
         const m = /\b(expiresIn|Expires)\s*:\s*([^,}\n]+)/.exec(args);
         if (!m) continue;
-        const s = evalNumber(m[2], consts);
+        const s = evalNumber(m[2], consts, 0, at);
         if (s !== null && s > ONE_HOUR) out.push(hit(t, at, `getSignedUrl(... ${m[1]}: ${m[2].trim()}) = ${s} s`));
       }
       return out;
@@ -85,7 +104,7 @@ export const DETECTORS = [
       const t = prep(file); const consts = numericConsts(t); const out = [];
       for (const name of ['createSignedUrl', 'createSignedUrls']) for (const { at, args } of calls(t, name)) {
         const parts = splitTop(args);
-        const s = parts[1] !== undefined ? evalNumber(parts[1], consts) : null;
+        const s = parts[1] !== undefined ? evalNumber(parts[1], consts, 0, at) : null;
         if (s !== null && s > ONE_HOUR) out.push(hit(t, at, `${name}(..., ${parts[1].trim()}) = ${s} s`));
       }
       return out;
@@ -98,7 +117,7 @@ export const DETECTORS = [
       for (const { at, args } of calls(t, 'getSignedUrl')) {
         if (!/action\s*:\s*['"]read['"]/.test(args)) continue;
         const m = /expires\s*:\s*Date\.now\(\)\s*\+\s*([^,}\n]+)/.exec(args);
-        const ms = m ? evalNumber(m[1], consts) : null;
+        const ms = m ? evalNumber(m[1], consts, 0, at) : null;
         if (ms !== null && ms / 1000 > ONE_HOUR) out.push(hit(t, at, `getSignedUrl({ action: 'read', expires: Date.now() + ${m[1].trim()} }) = ${ms / 1000} s`));
       }
       return out;
@@ -152,21 +171,8 @@ export const DETECTORS = [
   {
     id: 'FR-B01/policy', rule: 'FR-B01', kinds: ['terraform', 'json', 'yaml'],
     run(file) {
-      const t = prep(file); const out = [];
-      if (!/s3:(GetObject|\*)|"s3:\*"|'s3:\*'/.test(t)) return out;
-      // A statement is the smallest block holding Effect, Principal and Action.
-      const re = /Principal["']?\s*[:=]\s*(?:"\*"|'\*'|\*|\{\s*"?AWS"?\s*[:=]\s*(?:"\*"|'\*'|\[\s*"\*"\s*\])\s*\})/g;
-      for (const m of t.matchAll(re)) {
-        const window = t.slice(Math.max(0, m.index - 400), m.index + 400);
-        if (!/Allow/.test(window) || !/s3:(GetObject|\*)/.test(window)) continue;
-        if (/Condition/.test(window)) continue; // a condition may limit it; left to a human
-        out.push(hit(t, m.index, `Effect Allow, ${m[0]}, s3:GetObject`));
-      }
-      for (const m of t.matchAll(/principals\s*\{[^{}]*identifiers\s*=\s*\[\s*"\*"\s*\]/g)) {
-        const window = t.slice(Math.max(0, m.index - 600), m.index + 600);
-        if (/s3:(GetObject|\*)/.test(window) && !/condition\s*\{/.test(window) && !/effect\s*=\s*"Deny"/.test(window)) out.push(hit(t, m.index, 'policy document principals identifiers ["*"] with s3:GetObject'));
-      }
-      return out;
+      const t = prep(file);
+      return bucketPolicies(t, file.kind, spend).map(({ at, evidence, notChecked }) => hit(t, at, evidence, notChecked ? { notChecked } : {}));
     },
   },
 
@@ -186,11 +192,14 @@ export const DETECTORS = [
     id: 'FR-B02/cloudformation', rule: 'FR-B02', kinds: ['yaml', 'json'],
     run(file) {
       const t = prep(file); const out = [];
-      const i = t.indexOf('PublicAccessBlockConfiguration');
-      if (i < 0) return out;
-      const body = t.slice(i, i + 400);
-      const off = /(BlockPublicAcls|IgnorePublicAcls|BlockPublicPolicy|RestrictPublicBuckets)["']?\s*:\s*["']?false/.exec(body);
-      if (off) out.push(hit(t, i + off.index, off[0]));
+      for (const m of t.matchAll(/(?<![\w-])["']?PublicAccessBlockConfiguration["']?\s*:\s*/g)) {
+        const i = m.index + m[0].length; const inBraces = t[i] === '{';
+        const first = i + /^[ \t\r\n]*/.exec(t.slice(i, i + 500))[0].length;
+        const [from, to] = inBraces ? [i, i + balanced(t, i).length + 1] : file.kind === 'yaml' ? yamlMapping(t, first) : [i, i];
+        if (!spend(to - from, m.index)) break;
+        const off = /(BlockPublicAcls|IgnorePublicAcls|BlockPublicPolicy|RestrictPublicBuckets)["']?\s*:\s*["']?false/i.exec(t.slice(from, to));
+        if (off) out.push(hit(t, from + off.index, off[0]));
+      }
       return out;
     },
   },
@@ -285,16 +294,14 @@ export const DETECTORS = [
         }
         return out;
       }
-      // YAML: each rule runs from one AllowedOrigins (or list item) to the next.
-      const starts = [...t.matchAll(/^[ \t]*(?:-[ \t]*)?AllowedOrigins\s*:/gm)].map((m) => m.index);
-      const items = [...t.matchAll(/\n-/g)].map((m) => m.index); let item = -1;
-      for (const [i, st] of starts.entries()) {
-        while (item + 1 < items.length && items[item + 1] <= st) item++;
-        const from = item < 0 ? 0 : items[item]; const to = starts[i + 1] ?? t.length;
+      // YAML: each rule is the mapping that holds AllowedOrigins.
+      for (const m of t.matchAll(/(?<![\w-])["']?AllowedOrigins["']?\s*:/g)) {
+        const st = m.index; const line = t.slice(t.lastIndexOf('\n', st) + 1, st); const brace = line.lastIndexOf('{');
+        const [from, to] = brace >= 0 ? [st - line.length + brace, st - line.length + brace + balanced(t, st - line.length + brace).length + 2] : yamlMapping(t, st);
         if (!spend(to - from, st)) break;
         const block = t.slice(from, to);
-        const origins = /AllowedOrigins\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
-        const methods = /AllowedMethods\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
+        const origins = /AllowedOrigins["']?\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
+        const methods = /AllowedMethods["']?\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
         if (/(^|[\s\[,-])["']?\*["']?(\s|,|\]|$)/m.test(origins) && /\b(PUT|POST|DELETE)\b/.test(methods)) out.push(hit(t, st, 'AllowedOrigins * with a write method'));
       }
       return out;
@@ -318,10 +325,10 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!/Access-Control-Allow-Credentials['"]?\s*[,:]\s*['"]true['"]/i.test(t)) return out;
-      const fileHasList = /allowed(Origins)?\s*\.(includes|has)\(|ALLOWED_ORIGINS/i.test(t);
       for (const m of t.matchAll(/['"]Access-Control-Allow-Origin['"]\s*[,:]\s*([^\n]+)/gi)) {
         if (/(headers\.get\(\s*['"]origin['"]\s*\)|headers\.origin|headers\[\s*['"]origin['"]\s*\]|\bget\(\s*['"]origin['"]\s*\))/i.test(m[1])) {
-          if (!fileHasList) out.push(hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`));
+          const scope = speaksFor(file, m.index); if (scope === null) break;
+          if (!scope(ORIGIN_LIST)) out.push(hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`));
         }
       }
       return out;
@@ -351,9 +358,11 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!handlesFiles(t)) return out;
-      if (/\b(isMember|membership|memberships|members\.find|assertMember|requireMember|hasAccess|checkAccess|authorize|can\(|ability|permission)/i.test(t)) return out;
       const re = /(headers\.get\(\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\)|req\.headers\[\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\]|searchParams\.get\(\s*['"](workspace|org|organization|tenant|team)(_?id)?['"]\s*\)|req\.query\.(workspace|org|organization|tenant|team)(_?[iI]d)?\b|c\.req\.(header|query)\(\s*['"](x-)?(workspace|org|organization|tenant|team)[\w-]*['"]\s*\))/gi;
-      for (const m of t.matchAll(re)) out.push(hit(t, m.index, `${m[0]} with no membership check in this file`));
+      for (const m of t.matchAll(re)) {
+        const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
+        if (!scope(MEMBER_CHECK)) out.push(hit(t, m.index, `${m[0]} with no membership check in this route or what it uses`));
+      }
       return out;
     },
   },
@@ -378,14 +387,15 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!/PutObjectCommand|createPresignedPost|GetObjectCommand|\.upload\(|\.put\(/.test(t)) return out;
-      if (/\b(ALLOWED_TYPES|allowedTypes|allowedMimeTypes|ALLOWED_MIME|acceptedTypes)\b|\.includes\(\s*\w*[tT]ype\s*\)/.test(t)) return out;
       const fromBody = new Set();
       for (const m of t.matchAll(/(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*(?:await\s+)?(?:req\.body|request\.json\(\)|req\.json\(\)|c\.req\.json\(\)|body)(?![\w$])/g)) {
         for (const name of m[1].split(',').map((s) => s.split(':').pop().trim())) if (/type/i.test(name)) fromBody.add(name);
       }
       for (const m of t.matchAll(/\b(ContentType|ResponseContentType|contentType)\s*:\s*([^,}\n]+)/g)) {
         const v = m[2].trim();
-        if (REQUEST.test(v) || fromBody.has(v)) out.push(hit(t, m.index, `${m[1]}: ${v} comes from the request`));
+        if (!REQUEST.test(v) && !fromBody.has(v)) continue;
+        const scope = speaksFor(file, m.index); if (scope === null) break;
+        if (!scope(TYPE_LIST)) out.push(hit(t, m.index, `${m[1]}: ${v} comes from the request`));
       }
       return out;
     },
@@ -397,7 +407,6 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (!/GetObjectCommand|\.download\(|createReadStream|readFile\(|\.get\(\s*\w+\s*\)\.(arrayBuffer|stream)/.test(t)) return out;
-      if (/attachment|nosniff/i.test(t)) return out;
       for (const m of t.matchAll(/['"]Content-Type['"]\s*[,:]\s*([^)\n,}]+)/gi)) {
         const v = m[1].trim();
         if (/^['"`]/.test(v)) continue; // a fixed literal type
@@ -405,7 +414,8 @@ export const DETECTORS = [
         const before = t.slice(Math.max(0, m.index - 300), m.index);
         if (!/(new\s+(Next)?Response\s*\(|\.setHeader\s*\(|\.writeHead\s*\(|\bres\.(set|header|type)\s*\(|\bc\.header\s*\(|\breply\.(header|type)\s*\(|\b(res|response)\.headers\.set\s*\()/.test(before)) continue;
         if (/\bfetch\s*\(|method\s*:\s*['"](PUT|POST)['"]/.test(before.slice(-150))) continue;
-        out.push(hit(t, m.index, `Content-Type: ${v} with no Content-Disposition: attachment in this file`));
+        const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
+        if (!scope(SAYS_ATTACHMENT)) out.push(hit(t, m.index, `Content-Type: ${v} with no Content-Disposition: attachment in this route or what it uses`));
       }
       return out;
     },
@@ -420,7 +430,7 @@ export const DETECTORS = [
       for (const { at, args } of calls(t, 'generate_presigned_url')) {
         if (pyMethod(args) !== 'get_object') continue;
         const e = pyKw(args, 'ExpiresIn');
-        const s = e === undefined ? null : pySeconds(e, consts);
+        const s = e === undefined ? null : pySeconds(e, consts, at);
         if (s !== null && s > ONE_HOUR) out.push(hit(t, at, `generate_presigned_url('get_object', ExpiresIn=${e.trim()}) = ${s} s`));
       }
       return out;
@@ -472,10 +482,11 @@ export const DETECTORS = [
     id: 'FR-T01/django-file-response', rule: 'FR-T01', kinds: ['python'],
     run(file) {
       const t = prep(file); const out = [];
-      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
+      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t)) return out;
       for (const { at, args } of calls(t, 'FileResponse')) {
         if (/\bas_attachment\s*=\s*True\b/.test(args)) continue;
         if (pySafeLiteralType(pyKw(args, 'content_type'))) continue;
+        const said = pySaysAttachment(file, at); if (said === null) break; if (said) continue;
         out.push(hit(t, at, 'FileResponse(...) without as_attachment=True: served inline, type taken from the stored name'));
       }
       return out;
@@ -485,10 +496,12 @@ export const DETECTORS = [
     id: 'FR-T01/django-http-response', rule: 'FR-T01', kinds: ['python'],
     run(file) {
       const t = prep(file); const out = [];
-      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
+      if (!/\b(from|import)\s+django\b/.test(t) || !pyHandlesFiles(t)) return out;
       for (const name of ['HttpResponse', 'StreamingHttpResponse']) for (const { at, args } of calls(t, name)) {
         const v = pyKw(args, 'content_type');
-        if (v !== undefined && !/^\s*['"]/.test(v)) out.push(hit(t, at, `${name}(..., content_type=${v.trim()}) with no Content-Disposition: attachment in this file`));
+        if (v === undefined || /^\s*['"]/.test(v)) continue;
+        const said = pySaysAttachment(file, at); if (said === null) break;
+        if (!said) out.push(hit(t, at, `${name}(..., content_type=${v.trim()}) with no Content-Disposition: attachment in this function or what it uses`));
       }
       return out;
     },
@@ -511,12 +524,13 @@ export const DETECTORS = [
     id: 'FR-T01/starlette-file-response', rule: 'FR-T01', kinds: ['python'],
     run(file) {
       const t = prep(file); const out = [];
-      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
+      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t)) return out;
       for (const { at, args } of calls(t, 'FileResponse')) {
         // Starlette sends Content-Disposition: attachment when filename= is given, unless told inline.
         const disposition = /^\s*['"](\w+)['"]\s*$/.exec(pyKw(args, 'content_disposition_type') ?? '')?.[1];
         if (disposition === 'attachment' || (pyKw(args, 'filename') !== undefined && disposition !== 'inline')) continue;
         if (pySafeLiteralType(pyKw(args, 'media_type'))) continue;
+        const said = pySaysAttachment(file, at); if (said === null) break; if (said) continue;
         out.push(hit(t, at, disposition === 'inline' ? 'FileResponse(..., content_disposition_type="inline"): served inline' : 'FileResponse(...) without filename=: served inline, type taken from the path'));
       }
       return out;
@@ -526,10 +540,12 @@ export const DETECTORS = [
     id: 'FR-T01/starlette-response', rule: 'FR-T01', kinds: ['python'],
     run(file) {
       const t = prep(file); const out = [];
-      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t) || pyFileSaysAttachment(t)) return out;
+      if (!/\b(from|import)\s+(fastapi|starlette)\b/.test(t) || !pyHandlesFiles(t)) return out;
       for (const name of ['Response', 'StreamingResponse']) for (const { at, args } of calls(t, name)) {
         const v = pyKw(args, 'media_type');
-        if (v !== undefined && !/^\s*['"]/.test(v)) out.push(hit(t, at, `${name}(..., media_type=${v.trim()}) with no Content-Disposition: attachment in this file`));
+        if (v === undefined || /^\s*['"]/.test(v)) continue;
+        const said = pySaysAttachment(file, at); if (said === null) break;
+        if (!said) out.push(hit(t, at, `${name}(..., media_type=${v.trim()}) with no Content-Disposition: attachment in this function or what it uses`));
       }
       return out;
     },
@@ -674,11 +690,12 @@ function pySafeLiteralType(v) {
   const m = v === undefined ? null : /^\s*['"]([^'"]+)['"]\s*$/.exec(v);
   return !!m && !/html|svg|xml|javascript|ecmascript/i.test(m[1]);
 }
-// The file sets Content-Disposition: attachment or nosniff itself. The keyword arguments that do it
-// per call (as_attachment=, content_disposition_type=) are judged per call, not here, so one download
-// served as an attachment does not hide another served inline in the same file.
-function pyFileSaysAttachment(t) {
-  return /attachment|nosniff/i.test(t.replace(/\bas_attachment\s*=\s*\w+/g, '').replace(/\bcontent_disposition_type\s*=\s*['"]\w+['"]/g, ''));
+// The function that serves the file, or what it uses, sets Content-Disposition: attachment or nosniff.
+// The keyword arguments that do it per call (as_attachment=, content_disposition_type=) are judged
+// per call, not here. null: there was too much to read.
+function pySaysAttachment(file, at) {
+  const scope = speaksFor(file, at);
+  return scope === null ? null : scope(SAYS_ATTACHMENT, (t) => t.replace(/\bas_attachment\s*=\s*\w+/g, '').replace(/\bcontent_disposition_type\s*=\s*['"]\w+['"]/g, ''));
 }
 function pyHandlesFiles(t) {
   return /(default_storage|\bstorages?\b|FileField|ImageField|UploadFile|request\.FILES|get_object|download_file|download_fileobj|\bbucket\b|MEDIA_ROOT|\.file\.open\(|\.open\(\s*['"]rb['"]\s*\)|upload)/i.test(t);

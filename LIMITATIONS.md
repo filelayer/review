@@ -14,14 +14,24 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 
 - **Vercel Blob `access: 'public'` is not flagged by `scan`.** Older versions required it, so the
   pattern alone would flag almost every project. The skill judges it in context (FR-U02).
-- **A public bucket policy with a `Condition` is not flagged by `scan`.** Many conditions do limit
-  access (a VPC, an IP range) and cannot be judged without the environment. Review them by hand.
-- **FR-A04 stays silent in a file that mentions a membership or permission check anywhere.** A
-  workspace taken from the request in one route is missed when another route in the same file
-  checks membership. The skill reads route by route.
-- **FR-T01 from `scan` stays silent in a file that mentions `attachment` or `nosniff` anywhere.**
-  In Python, `as_attachment=` and `content_disposition_type=` are judged call by call instead, so
-  they do not silence the file. `prove` confirms what the browser actually receives.
+- **A public bucket policy with a `Condition` is listed as not checked by `scan`, with the
+  condition's keys.** Many conditions do limit access (a VPC, an IP range) and cannot be judged
+  without the environment. A condition only on TLS does not limit who can read, so it is reported.
+- **FR-B01 judges each policy statement by itself.** It does not subtract a `Deny` written in
+  another statement, so a bucket opened by one and closed again by the other is reported. A
+  statement whose effect, principal or actions come from a variable, or that uses `NotAction`, is
+  listed as not checked. It reads JSON, YAML and Terraform files, not policies built in JavaScript
+  or Python code.
+- **FR-A04, FR-T01, FR-U04 and FR-C02 look for the check in the route and in what it uses.** A
+  membership test, an attachment header or an allow-list counts when it is in the same function or
+  route, in a function or constant of the same file that it names, or (FR-A04 and FR-T01) in
+  middleware added with `.use(`. One in another route of the file does not count. A check imported
+  from another file under a name scan does not know is not seen, so the finding may be wrong.
+  Several handlers inside one object or call that scan does not recognise as routes are read as
+  one.
+- **FR-T01 from `scan` does not see headers set outside the app's code,** for example by a proxy or
+  a CDN. In Python, `as_attachment=` and `content_disposition_type=` are judged call by call.
+  `prove` confirms what the browser actually receives.
 - **FR-U04 says how the project signs its downloads, but does not decide with it.** The note counts
   each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript by whether
   it asks for an attachment, and names the first three of each kind. A `GetObjectCommand` counts
@@ -88,8 +98,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **The skill and the MCP server work for your coding agent.** The skill reads your code in the
   agent's context, and the MCP server gives its report, with file names and lines of evidence, to
   the agent that called it. What your agent does with either is up to the agent and its provider.
-  The CLI sends your code and findings to no one; the Action uploads its SARIF report to your
-  repository's code scanning.
+  The CLI sends your code and findings to no one; the Action writes its findings, with file, line
+  and evidence, to the job summary (also with `upload-sarif: false`), which anyone who can see the
+  repository's workflow runs can read, and uploads its SARIF report to your repository's code
+  scanning.
 
 ## Forms
 

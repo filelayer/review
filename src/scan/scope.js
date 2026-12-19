@@ -1,0 +1,100 @@
+// Which code speaks for a line. A check (an allow-list, a membership test, an attachment header)
+// counts for a route only if it is in that route or in something it uses, not because it is
+// somewhere in the same file (N227).
+const CONTROL = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'await', 'function']);
+const ROUTE = /\.\s*(?:get|post|put|patch|delete|options|head|all|route|on|handle|handler|mutation|query|action|subscription)\s*(?:<[^<>()]*>)?\s*$/;
+// Method names too common to mean the one declared in this file.
+const COMMON = new Set(['get', 'set', 'has', 'put', 'post', 'patch', 'delete', 'head', 'options', 'all', 'use', 'json', 'send', 'text', 'map', 'filter', 'find', 'create', 'update', 'remove', 'upload', 'download', 'constructor', 'then', 'on', 'from', 'handler', 'list', 'run', 'parse']);
+
+/** For JavaScript: at => a test of the text that speaks for that position, or null if it is too much to read. `code` is `text` with strings blanked. */
+export function jsScopes(text, code, ends) {
+  const opens = [...ends.keys()].sort((a, b) => a - b); const opener = new Map([...ends].map(([a, b]) => [b, a]));
+  const parent = new Map(); const stack = [];
+  for (const o of opens) { while (stack.length && ends.get(stack.at(-1)) < o) stack.pop(); parent.set(o, stack.at(-1) ?? -1); stack.push(o); }
+  // Functions with a name, and the callbacks of routes: each speaks for itself.
+  const units = [];
+  for (const o of opens) {
+    if (code[o] !== '{') continue;
+    const before = code.slice(Math.max(0, o - 300), o);
+    const m = /(\)|[\w$]+)\s*(?::\s*[^;{}()=]{1,200}?)?\s*(=>)?\s*$/.exec(before); if (!m || (m[1] !== ')' && !m[2])) continue;
+    const close = o - before.length + m.index; let start = m[1] === ')' ? opener.get(close) : close; if (start === undefined) continue;
+    const head = code.slice(Math.max(0, start - 200), start); let name;
+    if (m[2]) name = /([\w$]+)\s*(?::[^=;]{0,150})?[=:]\s*(?:async\s*)?(?:<[^<>]*>\s*)?$/.exec(head)?.[1];
+    else { name = /([\w$]+)\s*(?:<[^<>]*>)?\s*$/.exec(head)?.[1]; if (name && name !== 'function' && CONTROL.has(name)) continue; if (name === 'function') name = /([\w$]+)\s*[=:]\s*(?:async\s+)?function\s*$/.exec(head)?.[1]; }
+    const up = parent.get(o); const route = up >= 0 && code[up] === '(' && ROUTE.test(code.slice(Math.max(0, up - 80), up));
+    if (name) start -= head.length - head.lastIndexOf(name); // from its name on
+    if (name || route) units.push({ start, end: ends.get(o), name });
+  }
+  units.sort((a, b) => a.start - b.start); const unitStarts = units.map((u) => u.start);
+  // Statements at the top of the file.
+  const starts = [0];
+  for (let i = 0; i < code.length; i++) {
+    if (ends.has(i)) { i = ends.get(i); continue; }
+    if (code[i] === ';' || (code[i] === '\n' && /[\w$@([]/.test(code[i + 1] ?? ''))) starts.push(i + 1);
+  }
+  const index = (list, at) => { let lo = 0; let hi = list.length; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (list[mid] <= at) lo = mid; else hi = mid; } return lo; };
+  const declared = new Map(); const declare = (n, from, to, method) => { if (!declared.has(n)) declared.set(n, []); declared.get(n).push({ from, to, method }); };
+  const nameAt = new Map();
+  starts.forEach((from, i) => { const m = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:const|let|var|function\s*\*?|class)\s+([\w$]+)/.exec(code.slice(from, from + 200)); if (m) { nameAt.set(from, m[1]); declare(m[1], from, starts[i + 1] ?? code.length); } });
+  for (const u of units) if (u.name) declare(u.name, u.start, u.end + 1, true);
+  const applied = starts.map((from, i) => [from, starts[i + 1] ?? code.length]).filter(([from]) => /^\s*[\w$]+\s*\.\s*use\s*\(/.test(code.slice(from, from + 100)));
+  const cache = new Map();
+  return (at, spend, { middleware = false } = {}) => {
+    const s = index(starts, at); const from = starts[s]; const to = starts[s + 1] ?? text.length;
+    let first = index(unitStarts, from); while (first < units.length && units[first].start < from) first++;
+    const near = []; for (let i = first; i < units.length && units[i].start < to; i++) near.push(units[i]);
+    if (!spend(near.length, at)) return null;
+    const around = near.filter((u) => u.start <= at && at <= u.end);
+    const key = `${from}:${around.map((u) => u.start)}:${middleware}`; if (cache.has(key)) return cache.get(key);
+    let own = ''; let pos = from; // the statement without the other functions and routes in it
+    for (const u of near) { if (around.includes(u) || u.start < pos) continue; own += text.slice(pos, u.start); pos = u.end + 1; }
+    own += text.slice(pos, to); if (!spend(own.length, at)) return null;
+    const parts = [own]; const taken = new Set([from]); let last = [own];
+    const mine = new Set([nameAt.get(from), ...around.map((u) => u.name)]); // its own name names no other function
+    while (last.length) {
+      const next = [];
+      for (const part of last) for (const m of part.matchAll(/(\bthis\s*\.\s*|\.\s*)?(?<![\w$])([A-Za-z_$][\w$]*)/g)) for (const d of declared.get(m[2]) ?? []) {
+        if (taken.has(d.from) || mine.has(m[2]) || (d.from <= at && at < d.to) || (d.method && m[1]?.startsWith('.') && COMMON.has(m[2]))) continue;
+        taken.add(d.from); if (!spend(d.to - d.from, at)) return null; next.push(text.slice(d.from, d.to));
+      }
+      parts.push(...next); last = next;
+    }
+    if (middleware) for (const [a, b] of applied) { if (!spend(b - a, at)) return null; parts.push(text.slice(a, b)); }
+    const all = spoken(parts); cache.set(key, all); return all;
+  };
+}
+
+/** The same for Python, by indentation: the function (or method) that holds the line, what it names, the code outside functions and any middleware. */
+export function pyScopes(text) {
+  const lines = text.split('\n'); const offsets = []; let n = 0; for (const l of lines) { offsets.push(n); n += l.length + 1; }
+  const defs = []; const open = []; const owner = Array(lines.length).fill(-1); let decorators = -1;
+  lines.forEach((l, i) => {
+    if (!l.trim()) return;
+    const indent = /^[ \t]*/.exec(l)[0].length;
+    if (!/^[ \t]*[)\]}]/.test(l)) while (open.length && defs[open.at(-1)].indent >= indent) defs[open.pop()].to = i;
+    const m = /^[ \t]*(?:async[ \t]+)?def[ \t]+(\w+)/.exec(l);
+    if (/^[ \t]*@/.test(l)) { if (decorators < 0) decorators = i; } else if (m && !open.length) { const from = decorators < 0 ? i : decorators; defs.push({ name: m[1], indent, from, to: lines.length, middleware: /middleware/i.test(lines.slice(from, i).join(' ')) || m[1] === 'process_response' || m[1] === 'dispatch' }); for (let j = from; j < i; j++) owner[j] = defs.length - 1; open.push(defs.length - 1); decorators = -1; } else decorators = -1;
+    owner[i] = open.length ? open[0] : -1;
+  });
+  const outside = lines.filter((l, i) => owner[i] < 0).join('\n');
+  const named = new Map(); for (const d of defs) { if (!named.has(d.name)) named.set(d.name, []); named.get(d.name).push(d); }
+  const body = (d) => lines.slice(d.from, d.to).join('\n'); const cache = new Map();
+  return (at, spend) => {
+    let lo = 0; let hi = lines.length; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (offsets[mid] <= at) lo = mid; else hi = mid; }
+    const key = owner[lo]; if (cache.has(key)) return cache.get(key);
+    if (!spend(outside.length, at)) return null;
+    const parts = [outside]; const taken = new Set(); let last = key < 0 ? [] : [defs[key]]; last.push(...defs.filter((d) => d.middleware && d !== defs[key]));
+    while (last.length) {
+      const next = [];
+      for (const d of last) { if (taken.has(d)) continue; taken.add(d); const b = body(d); if (!spend(b.length, at)) return null; parts.push(b); for (const m of b.matchAll(/(\.\s*)?\b([A-Za-z_]\w*)\s*\(/g)) if (!(m[1] && COMMON.has(m[2]))) if (m[2] !== defs[key]?.name) for (const e of named.get(m[2]) ?? []) if (!taken.has(e)) next.push(e); }
+      last = next;
+    }
+    const all = spoken(parts); cache.set(key, all); return all;
+  };
+}
+
+// The text found, as a function that says whether a pattern is in it and remembers the answer.
+function spoken(parts) {
+  const text = parts.join('\n'); const said = new Map();
+  return (re, clean) => { if (!said.has(re)) said.set(re, re.test(clean ? clean(text) : text)); return said.get(re); };
+}

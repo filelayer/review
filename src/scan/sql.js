@@ -141,11 +141,11 @@ function judge(text, mask, depth = 0) {
   const calls = projectFunctionCalls(text);
   if (calls.length) return { unknown: calls.join(', '), calls };
   if (/\bfoldername\s*\(/i.test(text)) return { unknown: 'a folder name that is not the user\'s id' };
-  if (/\bselect\b/i.test(text)) return { unknown: 'a query on another table that does not name the user' };
+  if (/\bselect\b/i.test(text)) return { unknown: 'a query on another table that does not name the user, so it depends on the policies of that table' };
   return 'open';
 }
-// "auth.uid() is not null" says only that someone is signed in.
-const SIGNED_IN = /(?:\(\s*){0,4}(?:select\s+)?auth\s*\.\s*(?:uid|jwt|role)\s*\(\s*\)(?:\s+as\s+\w+)?(?:\s*\)){0,4}\s+is\s+(?:not\s+)?null/gi;
+// "auth.uid() is not null" and "auth.role() = 'authenticated'" say only that someone is signed in.
+const SIGNED_IN = /(?:\(\s*){0,4}(?:select\s+)?auth\s*\.\s*(?:uid|jwt|role)\s*\(\s*\)(?:\s+as\s+\w+)?(?:\s*\)){0,4}(?:\s+is\s+(?:not\s+)?null|(?:\s*::\s*text)?\s*=\s*'(?:authenticated|anon)'(?:\s*::\s*text)?)/gi;
 function condition(text, mask) {
   if (text.length > LONGEST) return judge(text, mask);
   let [s, m] = unquoteBoth(text, mask);
@@ -258,7 +258,7 @@ export function publicBuckets(views) {
 // Calls in a condition to functions of the project: schema-qualified outside pg_catalog and storage
 // (public.is_member), or a name that is not a known PostgreSQL function. A known function (concat,
 // date_trunc) does not move a policy to not checked (N206): it still raises FR-B05.
-const PG_FUNCTIONS = new Set(['using', 'check', 'and', 'or', 'not', 'in', 'any', 'all', 'some', 'array', 'row', 'cast', 'coalesce', 'nullif', 'greatest', 'least',
+const PG_FUNCTIONS = new Set(['using', 'check', 'and', 'or', 'not', 'in', 'exists', 'select', 'from', 'where', 'join', 'on', 'lateral', 'values', 'is', 'between', 'like', 'ilike', 'when', 'then', 'else', 'any', 'all', 'some', 'array', 'row', 'cast', 'coalesce', 'nullif', 'greatest', 'least',
   'lower', 'upper', 'initcap', 'trim', 'btrim', 'ltrim', 'rtrim', 'length', 'char_length', 'octet_length', 'left', 'right', 'substr', 'substring', 'split_part', 'position', 'strpos',
   'replace', 'translate', 'concat', 'concat_ws', 'format', 'repeat', 'reverse', 'lpad', 'rpad', 'starts_with', 'md5', 'encode', 'decode', 'quote_literal', 'quote_ident',
   'now', 'current_date', 'current_time', 'current_timestamp', 'localtimestamp', 'date_trunc', 'date_part', 'extract', 'age', 'to_char', 'to_date', 'to_timestamp', 'make_date', 'make_interval',

@@ -94,8 +94,9 @@ for each entry:
     { "ignore": [ { "rule": "FR-B03", "path": "public/", "reason": "marketing assets", "until": "2027-06-30" } ] }
 
 No telemetry. Your code and findings leave your machine in two cases only: the GitHub Action
-uploads its SARIF report to your repository's code scanning, and over MCP the report goes to
-the agent that asked for it (as anything your agent reads does). Only two commands use the network:
+writes its findings to the job summary, which anyone who can see the repository's workflow runs
+can read, and uploads its SARIF report to your repository's code scanning; and over MCP the
+report goes to the agent that asked for it (as anything your agent reads does). Only two commands use the network:
 `prove` calls the app you point it at, and `storage` the storage service, as listed above.
 `scan` reads only the folder you give it. What it does not do is in
 [LIMITATIONS.md](LIMITATIONS.md).

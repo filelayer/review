@@ -26,7 +26,7 @@ const FORMS = [
  ['N', 'built by format', `do $$ begin execute format('create policy %I on %I.%I using (true)', n, 'storage', 'objects'); end $$;`],
  ['R', 'signed in only', `create policy a on storage.objects using (auth.uid() is not null);`],
  ['R', 'signed in only, select', `create policy a on storage.objects using (bucket_id = 'docs' and (select auth.uid()) is not null);`],
- ['N', 'auth.role authenticated', `create policy a on storage.objects using (auth.role() = 'authenticated');`],
+ ['R', 'auth.role authenticated', `create policy a on storage.objects using (auth.role() = 'authenticated');`],
  ['R', 'using open, check tied', `create policy a on storage.objects for all using (true) with check (auth.uid() = owner);`],
  ['R', 'using tied, check open, all', `create policy a on storage.objects for all using (auth.uid() = owner) with check (bucket_id = 'docs');`],
  ['-', 'update as in the Supabase docs', `create policy a on storage.objects for update using ((select auth.uid()) = owner_id) with check (bucket_id = 'docs');`],
@@ -38,6 +38,7 @@ const FORMS = [
  ['N', 'folder without the user', `create policy a on storage.objects using ((storage.foldername(name))[1] = 'shared');`],
  ['-', 'folder of the user', `create policy a on storage.objects using ((storage.foldername(name))[1] = (select auth.uid())::text);`],
  ['N', 'exists without the user', `create policy a on storage.objects using (exists (select 1 from public.docs d where d.path = name));`],
+ ['N', 'exists that calls a project function', `create policy a on storage.objects using (exists (select 1 from public.docs d where public.is_member(d.team)));`],
  ['-', 'exists with the user', `create policy a on storage.objects using (exists (select 1 from public.members m where m.user_id = auth.uid()));`],
  ['R', 'row level security off', `alter table storage.objects disable row level security;`],
  ['-', 'restrictive', `create policy a on storage.objects as restrictive using (bucket_id = 'docs');`],
@@ -80,4 +81,10 @@ test('a hostile SQL file is read in bounded time', () => {
     spaces: `update storage.buckets set public = x${' '.repeat(400_000)}y`, ors: rep(`${P}using (${'(a or '.repeat(2500)}b${')'.repeat(2500)});`),
   };
   for (const [name, text] of Object.entries(files)) { const start = performance.now(); hitsOf(text); const ms = performance.now() - start; assert.ok(ms < 5000, `${name}: ${Math.round(ms)} ms`); }
+});
+
+test('the reason names what the policy depends on, and exists is not a function', () => {
+  const why = (cond) => hitsOf(`create policy a on storage.objects using (${cond});`)[0].notChecked;
+  assert.match(why('exists (select 1 from public.docs d where d.path = name)'), /depends on the policies of that table/);
+  assert.match(why('exists (select 1 from public.docs d where public.is_member(d.team))'), /depends on public\.is_member, whose body/);
 });
