@@ -1,0 +1,60 @@
+# Runs the published Action (filelayer/review@v0) on a policy that is wrong on purpose.
+# It runs only when the branch 10/action-smoke is pushed. No secrets, and no write permission
+# except the one code scanning needs.
+name: Action smoke test
+on:
+  push:
+    branches: ['10/action-smoke']
+permissions:
+  contents: read
+jobs:
+  fail-on-high:
+    name: A high finding fails the step
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Named by its tag and not by a commit, because the tag is what the README tells people to use.
+      - id: review
+        continue-on-error: true
+        uses: filelayer/review@v0
+        with:
+          path: smoke-test
+          fail-on: high
+          upload-sarif: 'false'
+      - name: The step failed, and the report names FR-B01
+        env:
+          OUTCOME: ${{ steps.review.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          test "$OUTCOME" = "failure"
+          jq -e '[.runs[0].results[].ruleId] == ["FR-B01"]' "$RUNNER_TEMP/filelayer-review.sarif"
+  fail-on-none:
+    name: fail-on none passes with the same finding
+    # Only this job uploads the report to code scanning.
+    needs: fail-on-high
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: review
+        uses: filelayer/review@v0
+        with:
+          fail-on: none
+      - name: The step passed, and the report names FR-B01
+        env:
+          OUTCOME: ${{ steps.review.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          test "$OUTCOME" = "success"
+          jq -e '[.runs[0].results[].ruleId] == ["FR-B01"]' "$RUNNER_TEMP/filelayer-review.sarif"
