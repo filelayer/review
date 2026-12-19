@@ -4,7 +4,14 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased (0.2.0)
+## 0.2.0
+
+The first version on npm. 0.1.0 was prepared and never published: in an ordinary Supabase migration
+its `scan` could report nothing for a storage policy that lets any signed-in user read every file
+(FR-B05, below). This repository's `main` carried that fault too, as version `0.0.0-dev`. If you ran
+`scan` from it over Supabase SQL, run it again with this version.
+
+What is new since 0.1.0:
 
 - `scan` reads Python: eleven more detectors for boto3 presigned URLs and posts (FR-U01, FR-U03),
   boto3 public ACLs and django-storages settings (FR-B03), and Django, FastAPI and Starlette serving
@@ -25,9 +32,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
   and `supabase db dump` write it, and a last statement without its semicolon.
 - FR-C01 in YAML names the right line after a blank line, and deeply nested JSON no longer stops `scan`.
 
-## 0.1.0 (2026-12-18)
+## 0.1.0 (never published)
 
-First release.
+Not on npm and never tagged. Everything in it is in 0.2.0.
 
 - `scan`: 25 static detectors over JavaScript and TypeScript, Terraform, CloudFormation, JSON
   policies and CORS, Supabase SQL and Firebase storage rules. Text, JSON, SARIF and Markdown.
