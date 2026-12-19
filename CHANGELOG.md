@@ -14,9 +14,9 @@ First release on npm.
   - Python: boto3 presigned URLs and posts (FR-U01, FR-U03), boto3 public ACLs and django-storages
     settings (FR-B03), and Django, FastAPI and Starlette serving files inline (FR-T01). What it does
     not read in Python is in LIMITATIONS.md.
-  - Supabase SQL: each storage policy is read on its own (FR-B05), with or without the quoted names
-    that `supabase db diff` and `supabase db dump` write. A policy that relies on a function of the
-    project is listed as not checked, with the function named.
+  - Supabase SQL: policies on `storage.objects` (FR-B05) and buckets made public (FR-B04), in
+    migrations written by hand or by `supabase db diff` and `supabase db dump`. A statement about
+    storage that scan cannot decide is listed as not checked, with the reason.
   - FR-U04 carries a note saying whether the project signs its downloads as attachments or without
     asking for one, and where, or that scan cannot tell.
   - Generated and minified code is skipped and named in the report.

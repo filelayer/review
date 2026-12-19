@@ -45,14 +45,22 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   minified lines is skipped. The report names every skipped path (the first 20, and how many more).
   Another folder called `generated/`, or a header a person wrote ("do not edit without asking"), is
   read as usual.
-- **FR-B04 reads a Supabase bucket inserted with `VALUES`,** or made public with `update ... set public
-  = true`. A bucket inserted with `insert ... select` is missed.
-- **A Supabase storage policy that calls a function of the project is not judged by FR-B05.** scan
-  does not read the function's body, so the policy is listed as not checked, with the function
-  named, instead of being reported. A function counts as the project's when it is schema-qualified
-  (`public.is_member`) or is not a known PostgreSQL function; a policy built only from PostgreSQL
-  functions (`concat`, `date_trunc`) is still judged. A policy that passes `auth.uid()` to a function
-  counts as checking the user.
+- **Supabase SQL is read one statement at a time (FR-B04, FR-B05).** scan does not add up what
+  several statements do together: a bucket made public in one migration and private in a later one
+  is reported, and a policy that is dropped later is too. Statements built at run time, `copy`, and
+  rows whose `public` is not a literal are listed as not checked.
+- **FR-B05 looks for a tie to the user, it does not prove the condition.** A part of the condition
+  that uses `auth.uid()`, `auth.jwt()`, `current_setting()` or compares `owner` counts as checking
+  the user, except `auth.uid() is not null`, which only says that someone is signed in. So
+  `auth.uid() = auth.uid()`, or an `or true` inside a subquery that names the user, is missed. A
+  policy that passes `auth.uid()` to a function counts as checking the user. For `for update`, only
+  `using` is judged, not `with check`.
+- **What FR-B05 cannot decide is listed as not checked, with the reason:** a function of the
+  project (schema-qualified, like `public.is_member`, or not a known PostgreSQL function), whose
+  body scan does not read; an `or` with one side that does not check the user; a folder name that
+  is not the user's id; a query on another table that does not name the user; and `case`.
+- **A table without its schema (`on objects`) counts as `storage` only if the same file puts
+  `storage` in `search_path`.**
 - **Detectors are lexical.** They do not follow variables or calls across files, and they never load
   the project's own parser or code. That keeps the reviewer from running code it reviews and lets it
   run with no install, at the cost of missing indirect cases.
@@ -77,10 +85,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   or `REVIEW_PROVE_ORIGINS`), and reads sessions only from `REVIEW_SESSION_*` variables. A config
   file, which may come from the repository being reviewed, can never decide where sessions go. This
   costs one extra step to test a staging server.
-- **The skill and the MCP server work for your coding agent.** It reads your code in the agent's context, and the
-  MCP server gives its report, with file names and lines of evidence, to the agent that called it.
-  What your agent does with either is up to the agent and its provider. The CLI sends your code and
-  findings to no one; the Action uploads its SARIF report to your repository's code scanning.
+- **The skill and the MCP server work for your coding agent.** The skill reads your code in the
+  agent's context, and the MCP server gives its report, with file names and lines of evidence, to
+  the agent that called it. What your agent does with either is up to the agent and its provider.
+  The CLI sends your code and findings to no one; the Action uploads its SARIF report to your
+  repository's code scanning.
 
 ## Forms
 

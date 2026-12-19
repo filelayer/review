@@ -77,7 +77,7 @@ test('Supabase SQL with quoted names, as supabase db diff and db dump write it, 
   const rules = (sql) => { const r = withFiles({ 'm.sql': sql }, (dir) => scan(dir, { ignores: [] })); return [...r.findings.map((f) => f.rule), ...r.notChecked.filter((n) => /^FR-B05/.test(n.what)).map(() => 'not checked')]; };
   const policy = (rest, name = '"a"') => `CREATE POLICY ${name} ON "storage"."objects" ${rest};\n`;
   for (const open of [policy(`FOR SELECT TO "authenticated" USING (("bucket_id" = 'docs'::"text"))`), policy("as permissive\nfor select\nto authenticated\nusing ((bucket_id = 'docs'::text))"), policy('USING (true)', '"say ""hi"""'), policy('USING (true)', '"only the owner = auth.uid() reads"')]) assert.deepEqual(rules(open), ['FR-B05'], open);
-  for (const tied of ['USING (( SELECT "auth"."uid"() AS "uid") = "owner")', 'USING ((("storage"."foldername"("name"))[1] = \'x\'))', 'TO "service_role" USING (true)']) assert.deepEqual(rules(policy(tied)), [], tied);
+  for (const tied of ['USING (( SELECT "auth"."uid"() AS "uid") = "owner")', 'USING ((("storage"."foldername"("name"))[1] = ("auth"."uid"())::"text"))', 'TO "service_role" USING (true)']) assert.deepEqual(rules(policy(tied)), [], tied);
   assert.deepEqual(rules(policy('USING ("public"."is_member"("name"))')), ['not checked']);
   assert.deepEqual(rules('CREATE POLICY "a" ON "storage"."objects_old" USING (true);'), []);
   assert.deepEqual(rules(`INSERT INTO "storage"."buckets" ("id", "name", "public") VALUES ('docs', 'docs', true);`), ['FR-B04']);

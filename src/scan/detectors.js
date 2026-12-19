@@ -3,7 +3,8 @@
 // has to argue with costs more than one it does not raise. Every detector has a bad and a good
 // fixture under test/fixtures/<rule>/, and tools/check-mutation.mjs removes each detector in turn
 // and requires its bad fixture to stop raising the rule.
-import { blankStrings, blankJsComments, blankHashComments, blankSqlComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, closings, evalNumber, numericConsts } from './text.js';
+import { blankStrings, blankJsComments, blankHashComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, closings, evalNumber, numericConsts } from './text.js';
+import { sqlViews, storagePolicies, publicBuckets } from './sql.js';
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -11,12 +12,16 @@ const hit = (text, offset, evidence, extra = {}) => ({ line: lineAt(text, offset
 
 const REQUEST = /(searchParams\.get\(|\breq\.(body|query|params|headers)\b|\brequest\.(body|query|params)\b|\bctx\.(query|params|request\.body)\b|\bc\.req\.(query|param|header|json)\b|\b(req|request)\.headers\.get\(|\breq\.get\(|\bformData\.get\(|\bbody\.[A-Za-z_]|\bfile\.type\b)/;
 
+const views = new WeakMap();
+const sql = (file) => { if (!views.has(file)) views.set(file, sqlViews(file.text)); return views.get(file); };
+const sqlHits = (file, read) => read(sql(file)).map(({ at, evidence, notChecked }) => hit(sql(file).text, at, evidence, notChecked ? { notChecked } : {}));
+
 // Strips comments once per file and kind.
 const prepared = new WeakMap();
 function prep(file) {
   if (!prepared.has(file)) {
     const t = file.kind === 'js' ? blankJsComments(file.text)
-      : file.kind === 'sql' ? blankSqlComments(file.text)
+      : file.kind === 'sql' ? sql(file).text
       : file.kind === 'python' ? blankPyComments(file.text)
       : file.kind === 'terraform' || file.kind === 'yaml' || file.kind === 'firebase' ? blankHashComments(file.text)
       : file.text;
@@ -203,22 +208,7 @@ export const DETECTORS = [
   },
   {
     id: 'FR-B04/supabase-sql', rule: 'FR-B04', kinds: ['sql'],
-    run(file) {
-      const t = prep(file); const out = [];
-      for (const m of t.matchAll(/insert\s+into\s+"?storage"?\."?buckets"?\s*\(([^()]*)\)\s*values([^;]*)(?:;|$)/gi)) {
-        const cols = m[1].split(',').map((c) => c.trim().replace(/"/g, '').toLowerCase());
-        const idx = cols.indexOf('public');
-        if (idx < 0) continue;
-        const rows = m.index + m[0].indexOf(')') + 1 + m[0].slice(m[0].indexOf(')') + 1).search(/values/i) + 6;
-        for (const row of m[2].matchAll(/\(([^)]*)(\)|$)/g)) {
-          if (!row[2]) continue;
-          const vals = row[1].split(',').map((v) => v.trim().toLowerCase());
-          if (vals[idx] === 'true') out.push(hit(t, rows + row.index, `insert into storage.buckets ... public = true (${cut(vals[cols.indexOf('id')] ?? vals[0], 40)})`));
-        }
-      }
-      for (const m of t.matchAll(/update\s+"?storage"?\."?buckets"?\s+set\s+"?public"?\s*=\s*true/gi)) out.push(hit(t, m.index, m[0]));
-      return out;
-    },
+    run(file) { return sqlHits(file, publicBuckets); },
   },
   {
     id: 'FR-B04/gcs', rule: 'FR-B04', kinds: ['js', 'terraform'],
@@ -250,25 +240,7 @@ export const DETECTORS = [
   // FR-B05: storage rules tied to nothing but being signed in, or to the bucket name.
   {
     id: 'FR-B05/supabase-policy', rule: 'FR-B05', kinds: ['sql'],
-    run(file) {
-      const t = prep(file); const out = [];
-      // CREATE POLICY name ON table, read to the end of that statement and no further (N222). Only what
-      // follows the table is judged, not the name, and without the quotes that supabase db diff and db
-      // dump write around every name: "storage"."objects", "auth"."uid"().
-      for (const m of t.matchAll(/create\s+policy\s+(?:"(?:[^"]|"")*"|[^\s";]+)\s+on\s+"?storage"?\."?objects(?:"|\b)([^;]*)(?:;|$)/gi)) {
-        const s = m[1].replace(/"(\w+)"/g, '$1');
-        if (/\bto\s+(service_role|postgres)\b/i.test(s)) continue;
-        if (!/\b(using|with\s+check)\s*\(/i.test(s)) continue;
-        if (/auth\.(uid|jwt)\s*\(|auth\.role\s*\(\)\s*=\s*'service_role'|owner(_id)?\s*=|foldername|current_setting|exists\s*\(/i.test(s)) continue;
-        // A function of the project (is_workspace_member(...)) may check the user inside its body,
-        // which scan does not read: not raised (cold measurement of 0.1.0, 18 Dec).
-        const fns = projectFunctionCalls(s.slice(s.search(/\b(using|with\s+check)\s*\(/i)));
-        if (fns.length) { out.push(hit(t, m.index, `policy on storage.objects depends on ${[...new Set(fns)].join(', ')}`, { notChecked: `whether it checks the user depends on ${[...new Set(fns)].join(', ')}, whose body scan does not read` })); continue; }
-        const forWhat = /\bfor\s+(select|insert|update|delete|all)\b/i.exec(s)?.[1] ?? 'all';
-        out.push(hit(t, m.index, `policy on storage.objects for ${forWhat.toLowerCase()} checks no user: ${cut(m[0], 90)}`));
-      }
-      return out;
-    },
+    run(file) { return sqlHits(file, storagePolicies); },
   },
   {
     id: 'FR-B05/firebase-rules', rule: 'FR-B05', kinds: ['firebase'],
@@ -685,23 +657,6 @@ function assignedValue(rest) {
     else if (depth === 0 && (c === ';' || c === ',' || c === '}' || c === '{')) return rest.slice(0, i);
   }
   return rest;
-}
-
-// Calls in a policy condition to functions of the project: schema-qualified outside pg_catalog and
-// storage (public.is_member), or a name that is not a known PostgreSQL function. A known function
-// (concat, date_trunc) does not move a policy to not checked (N206): it still raises FR-B05.
-const PG_FUNCTIONS = new Set(['using', 'check', 'and', 'or', 'not', 'in', 'any', 'all', 'some', 'array', 'row', 'cast', 'coalesce', 'nullif', 'greatest', 'least',
-  'lower', 'upper', 'initcap', 'trim', 'btrim', 'ltrim', 'rtrim', 'length', 'char_length', 'octet_length', 'left', 'right', 'substr', 'substring', 'split_part', 'position', 'strpos',
-  'replace', 'translate', 'concat', 'concat_ws', 'format', 'repeat', 'reverse', 'lpad', 'rpad', 'starts_with', 'md5', 'encode', 'decode', 'quote_literal', 'quote_ident',
-  'now', 'current_date', 'current_time', 'current_timestamp', 'localtimestamp', 'date_trunc', 'date_part', 'extract', 'age', 'to_char', 'to_date', 'to_timestamp', 'make_date', 'make_interval',
-  'abs', 'round', 'floor', 'ceil', 'ceiling', 'mod', 'power', 'sqrt', 'random', 'gen_random_uuid', 'uuid_generate_v4',
-  'array_length', 'array_position', 'array_positions', 'array_to_string', 'string_to_array', 'unnest', 'cardinality', 'array_append', 'array_cat']);
-const PG_PREFIX = /^(regexp_|json_|jsonb_|to_json|to_jsonb|array_|pg_catalog\.)/;
-function projectFunctionCalls(cond) {
-  return [...cond.matchAll(/(?<![\w."])([a-z_]\w*(?:\.[a-z_]\w*)?)\s*\(/gi)].map((m) => m[1].toLowerCase()).filter((n) => {
-    if (n.startsWith('storage.')) return false;
-    return !PG_FUNCTIONS.has(n) && !PG_PREFIX.test(n);
-  });
 }
 
 // Python helpers. A keyword argument's text, or undefined.

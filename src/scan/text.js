@@ -38,16 +38,6 @@ export function blankHashComments(src) {
   }).join('\n');
 }
 
-export function blankSqlComments(src) {
-  const t = src.replace(/--[^\n]*/g, (m) => ' '.repeat(m.length));
-  let out = ''; let i = 0;
-  for (;;) {
-    const open = t.indexOf('/*', i); const close = open < 0 ? -1 : t.indexOf('*/', open + 2);
-    if (close < 0) return out + t.slice(i);
-    out += t.slice(i, open) + t.slice(open, close + 2).replace(/[^\n]/g, ' '); i = close + 2;
-  }
-}
-
 // The line starts of the last text asked about, so many hits in one file do not each count its lines.
 let lined = null; let starts = [];
 export function lineAt(text, offset) {
