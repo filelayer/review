@@ -151,3 +151,15 @@ test('a name inside a string uses nothing, and a ternary declares nothing (N235)
   assert.equal(js('FR-C02/reflected-header', `${cors}export function GET(req) { const ok = ALLOWED_ORIGINS.includes(req.headers.get('origin')); return ok ? corsHeaders(req) : {}; }\n`), '');
   assert.equal(js('FR-A04/request-workspace', `// \`\n/* </p> \` */\n${route(org)}`), 'R', 'a stray backtick in a comment');
 });
+
+test('FR-C02 counts middleware that refuses other origins, and not one that only sets headers', () => {
+  const bad = "app.get('/x', (req, res) => {\n  res.set({ 'Access-Control-Allow-Origin': req.headers.origin,\n 'Access-Control-Allow-Credentials': 'true' });\n});\n";
+  const body = "(req, res, next) => { if (!ALLOWED_ORIGINS.includes(req.headers.origin)) return res.sendStatus(403); next(); }";
+  for (const [want, before] of [
+    ['R', ''], ['', `app.use(${body});\n`], ['', `const checkOrigin = ${body};\napp.use(checkOrigin);\n`], ['', `function checkOrigin${body.replace(' =>', '')}\napp.use(checkOrigin);\n`], ['R', `const checkOrigin = ${body};\n`],
+    ['', `app.use('*', ${body});\n`], ['', `app.use('/', ${body});\n`], ['R', `app.use('/admin', ${body});\n`],
+    ['', "fastify.addHook('onRequest', async (req, reply) => { if (!ALLOWED_ORIGINS.includes(req.headers.origin)) throw new Error('origin'); });\n"],
+    ['', "app.use(cors({ origin: (o, cb) => (ALLOWED_ORIGINS.includes(o) ? cb(null, true) : cb(new Error('origin'))) }));\n"],
+    ['R', 'app.use(cors({ origin: ALLOWED_ORIGINS }));\n'], ['R', "app.use((req, res, next) => { if (!req.user) return res.sendStatus(401); next(); });\nconst a = ALLOWED_ORIGINS.length;\n"],
+  ]) assert.equal(js('FR-C02/reflected-header', before + bad), want, before);
+});

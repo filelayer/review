@@ -330,7 +330,7 @@ export const DETECTORS = [
       if (!/Access-Control-Allow-Credentials['"]?\s*[,:]\s*['"]true['"]/i.test(t)) return out;
       for (const m of t.matchAll(/['"]Access-Control-Allow-Origin['"]\s*[,:]\s*([^\n]+)/gi)) {
         if (/(headers\.get\(\s*['"]origin['"]\s*\)|headers\.origin|headers\[\s*['"]origin['"]\s*\]|\bget\(\s*['"]origin['"]\s*\))/i.test(m[1])) {
-          const scope = speaksFor(file, m.index); if (scope === null) break;
+          const scope = speaksFor(file, m.index, { middleware: 'refuses' }); if (scope === null) break;
           out.push(...unlessSaid(scope(ORIGIN_LIST), hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`)));
         }
       }

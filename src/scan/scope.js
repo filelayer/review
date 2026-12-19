@@ -39,6 +39,20 @@ export function jsScopes(text, code, ends) {
   starts.forEach((from, i) => { const m = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:const|let|var|function\s*\*?|class)\s+([\w$]+)/.exec(code.slice(from, from + 200)); if (m) { nameAt.set(from, m[1]); declare(m[1], from, starts[i + 1] ?? code.length); } });
   for (const u of units) if (u.name) declare(u.name, u.start, u.end + 1, true);
   const applied = starts.map((from, i) => [from, starts[i + 1] ?? code.length]).filter(([from]) => /^\s*[\w$]+\s*\.\s*(?:use|addHook)\s*\(/.test(code.slice(from, from + 100)));
+  // Middleware for every path that refuses requests: with the functions of this file it names. One that only
+  // sets headers does not count, because the route can set them again.
+  let refusing = null;
+  const refuses = (spend, at) => {
+    if (refusing) return refusing;
+    const found = [];
+    for (const [a, b] of applied) {
+      if (/^\s*[\w$]+\s*\.\s*use\s*\(\s*(['"`])(?!\/?\*?\1)/.test(text.slice(a, a + 200))) continue;
+      const parts = [text.slice(a, b)]; if (!spend(b - a, at)) return null;
+      for (const n of new Set([...code.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].map((m) => m[0]))) for (const d of declared.get(n) ?? []) { if (d.from >= a && d.from < b) continue; if (!spend(d.to - d.from, at)) return null; parts.push(text.slice(d.from, d.to)); }
+      const all = parts.join('\n'); if (/\b40[13]\b|\bthrow\b|\bnew\s+Error\b|\b[fF]orbidden\b/.test(all)) found.push(all);
+    }
+    return (refusing = found);
+  };
   const cache = new Map();
   const scopeAt = (at, spend, { middleware = false } = {}) => {
     const s = index(starts, at); const from = starts[s]; const to = starts[s + 1] ?? text.length;
@@ -60,7 +74,8 @@ export function jsScopes(text, code, ends) {
       }
       last = next;
     }
-    if (middleware) for (const [a, b] of applied) { if (!spend(b - a, at)) return null; parts.push(text.slice(a, b)); }
+    if (middleware === 'refuses') { const found = refuses(spend, at); if (!found) return null; parts.push(...found); }
+    else if (middleware) for (const [a, b] of applied) { if (!spend(b - a, at)) return null; parts.push(text.slice(a, b)); }
     const all = spoken(parts); all.units = around; cache.set(key, all); return all;
   };
   // Names this file hands to others, and whether a function is one: another file may call it.

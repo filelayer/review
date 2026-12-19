@@ -173,3 +173,48 @@ for (const [want, name, using, to = ''] of [
   assert.equal(hits.some((h) => !h.notChecked) ? 'R' : hits.length ? 'N' : '-', want, JSON.stringify(hits));
   if (want === 'R') assert.match(hits[0].evidence, /user_metadata, which users can change themselves/);
 });
+
+// N237: conditions almost everyone meets, and a yes or no turned around.
+for (const [want, using] of [
+  ['N', `(auth.jwt() ->> 'is_banned')::boolean = false`],
+  ['N', `(auth.jwt() ->> 'is_banned')::boolean <> true`],
+  ['N', `(auth.jwt() ->> 'is_banned')::boolean != true`],
+  ['N', `(auth.jwt() ->> 'is_banned')::boolean is distinct from true`],
+  ['N', `(auth.jwt() ->> 'is_admin')::boolean in (true, false)`],
+  ['N', `coalesce(auth.jwt() ->> 'is_admin', 'true')::boolean`],
+  ['N', `(auth.jwt() ->> 'is_banned') = 'false'`],
+  ['N', `(auth.jwt() ->> 'is_banned') <> 'true'`],
+  ['N', `(auth.jwt() ->> 'plan') <> 'banned'`],
+  ['N', `(auth.jwt() ->> 'plan') not in ('banned', 'none')`],
+  ['N', `not ((auth.jwt() ->> 'plan') = 'banned')`],
+  ['-', `(auth.jwt() ->> 'is_admin')::boolean = true`],
+  ['-', `coalesce(auth.jwt() ->> 'is_admin', 'false')::boolean`],
+  ['-', `coalesce(auth.jwt() ->> 'is_admin', 'false') = 'true'`],
+  ['-', `(auth.jwt() ->> 'is_admin')::boolean <> false`],
+  ['-', `(auth.jwt() ->> 'plan') in ('pro', 'team')`],
+  ['-', `(auth.jwt() ->> 'plan') is not distinct from 'pro'`],
+  ['-', `(auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'`],
+  ['-', `(select auth.jwt() -> 'app_metadata' ->> 'is_admin')::boolean`],
+  ['R', `(auth.jwt() ->> 'email_verified')::boolean`],
+  ['R', `(auth.jwt() ->> 'phone_verified') = 'true'`],
+  ['R', `(auth.jwt() ->> 'role') != 'service_role'`],
+  ['R', `auth.role() <> 'service_role'`],
+  ['R', `(auth.jwt() ->> 'aal') = 'aal1'`],
+  ['R', `(auth.jwt() ->> 'aal') <> 'aal2'`],
+  ['R', `(auth.jwt() -> 'app_metadata' ->> 'provider') = 'email'`],
+  ['R', `(auth.jwt() #>> '{app_metadata,provider}') = 'email'`],
+  ['R', `(auth.jwt() ->> 'email') like '%'`],
+  ['R', `(auth.jwt() ->> 'email') <> 'a@b.c'`],
+  ['-', `(auth.jwt() ->> 'aal') = 'aal2'`],
+  ['-', `(auth.jwt() ->> 'aal') <> 'aal1'`],
+  ['-', `(auth.jwt() -> 'app_metadata' ->> 'provider') = 'sso:4f2'`],
+  ['-', `(auth.jwt() ->> 'email') like '%@acme.com'`],
+  ['-', `(auth.jwt() ->> 'role') = 'service_role'`],
+  ['-', `auth.role() = 'service_role'`],
+  ['-', `(auth.jwt() ->> 'org') <> name`],
+  ['R', `(auth.jwt() ->> 'email_verified')::boolean and bucket_id = 'b'`],
+  ['-', `(auth.jwt() ->> 'email_verified')::boolean and owner = auth.uid()`],
+]) test(`who meets it: ${using}`, () => {
+  const hits = hitsOf(`create policy a on storage.objects using (${using});`);
+  assert.equal(hits.some((h) => !h.notChecked) ? 'R' : hits.length ? 'N' : '-', want, JSON.stringify(hits));
+});

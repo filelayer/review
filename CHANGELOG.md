@@ -9,6 +9,12 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - FR-B05 reports a policy on `storage.objects` that trusts `user_metadata`, or `raw_user_meta_data` in
   `auth.users`. Users can change both themselves, so anyone signed in could meet the condition.
   0.2.0 said nothing about it.
+- FR-B05 also reports conditions almost everyone meets: `email_verified`, `phone_verified`, `aal1`, the
+  email provider, `like '%'`, or a `role` other than `service_role`. A claim scan does not know that is
+  asked to be false, or other than a value, is listed as not checked. 0.2.0 said nothing about most of
+  these.
+- FR-C02 no longer reports a reflected origin when middleware for every path, added with `.use(` or
+  Fastify's `addHook`, refuses the origins that are not in a list.
 
 ## 0.2.0
 

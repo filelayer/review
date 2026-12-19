@@ -117,22 +117,32 @@ const LONGEST = 20_000;
 // A part that speaks of the user and of nothing else, with no value that picks one out: it is true for
 // anyone signed in. auth.jwt() ->> 'role' = 'authenticated', coalesce(auth.uid()::text, '') <> ''.
 // A column (name) ties it. A claim or setting scan does not know (is_admin) ties it when it is used as
-// a yes or no; in any other use scan cannot tell.
+// a yes or no that is not turned around; in any other use scan cannot tell. A value that almost everyone
+// has (aal1, the email provider, like '%'), or being other than one value, picks nobody out.
 const SQL_WORDS = new Set('is not null true false and or in like ilike select as where distinct any all some array'.split(' '));
-const EVERYONES = /^(?:role|aud|sub|email|iss|exp|iat|session_id|aal|amr|is_anonymous|request\.jwt\.claims?(?:\.(?:role|aud|sub|email))?)$/i;
+const EVERYONES = /^(?:role|aud|sub|email|iss|exp|iat|session_id|aal|amr|is_anonymous|phone|email_verified|phone_verified|providers?|\{\s*app_metadata\s*,\s*providers?\s*\}|request\.jwt\.claims?(?:\.(?:role|aud|sub|email))?)$/i;
 const TYPE = '(?:text|uuid|varchar|character\\s+varying|json|jsonb|name|int|integer|bigint|boolean|bool)\\b(?:\\s*\\[\\s*\\])?';
 const CASTS = new RegExp(`::\\s*${TYPE}|\\bas\\s+${TYPE}(?=\\s*\\))`, 'gi');
+const NOBODY = /^(?:authenticated|anon|true|false|t|f|[01]|[%_@.\s]*)$/i;
+const OTHER_THAN = /<>|!=|!~|\bis\s+distinct\s+from\b|\bnot\s+(?:in|i?like)\b/i;
+const TURNED = /\bnot\b|\bis\s+false\b|\bnull\b|,\s*'?true\b|(?:[^<>!]=|\bnot\s+distinct\s+from)\s*'?false\b|\bfalse'?\s*=|(?:<>|!=|\bis\s+distinct\s+from)\s*'?true\b|\bin\s*\([^()]*\bfalse\b/i;
 function aboutTheUser(text) {
-  const unknown = new Set(); let anonymous = false;
-  const claim = (_, key) => { if (!EVERYONES.test(key)) unknown.add(key); if (/^is_anonymous$/i.test(key)) anonymous = true; return ' '; };
-  const rest = text.replace(CASTS, ' ').replace(/->>?\s*'([^']*)'/g, claim).replace(/\bcurrent_setting\s*\(\s*'([^']*)'[^()]*\)/gi, claim)
+  const unknown = new Set(); let provider = false;
+  const claim = (_, key) => { if (!EVERYONES.test(key)) unknown.add(key); if (/\bproviders?\b/i.test(key)) provider = true; return ' '; };
+  const rest = text.replace(CASTS, ' ').replace(/->\s*'app_metadata'\s*(?=->>?\s*'providers?')/gi, ' ').replace(/->>?\s*'([^']*)'/g, claim).replace(/\bcurrent_setting\s*\(\s*'([^']*)'[^()]*\)/gi, claim)
     .replace(/#>>?\s*'([^']*)'/g, claim).replace(/\bauth\s*\.\s*(?:uid|jwt|role|email)\s*\(\s*\)/gi, ' ');
-  const neutral = anonymous ? /^(?:|authenticated|anon|true|false)$/i : /^(?:|authenticated|anon)$/i;
-  if ([...rest.matchAll(/'([^']*)'/g)].some((m) => !neutral.test(m[1].trim()))) return 'tied'; // compared with one value
-  const word = (m) => m[0].replace(/\s*\($/, '').toLowerCase();
-  if (![...rest.replace(/'[^']*'/g, ' ').matchAll(/[a-z_]\w*(\s*\()?/gi)].every((m) => SQL_WORDS.has(word(m)) || (m[1] && PG_FUNCTIONS.has(word(m))))) return 'tied'; // a column, or a function
+  const word = (m) => m[0].replace(/\s*\($/, '').toLowerCase(); const bare = rest.replace(/'[^']*'/g, ' ');
+  if (![...bare.matchAll(/[a-z_]\w*(\s*\()?/gi)].every((m) => SQL_WORDS.has(word(m)) || word(m) === 'from' || (m[1] && PG_FUNCTIONS.has(word(m))))) return 'tied'; // a column, or a function
+  const values = [...rest.matchAll(/'([^']*)'/g)].map((m) => m[1].trim());
+  const other = OTHER_THAN.test(bare); const equal = /(?:^|[^<>!])=|(?<!\bnot\s{1,9})\b(?:in|i?like)\b|\bnot\s+distinct\s+from\b/i.test(bare);
+  const turned = /^[\s(]*not\b/i.test(bare); const picks = other && equal ? true : other === turned; // is it compared with a value, or with all but one?
+  const levels = new Set(values.filter((v) => /^aal[12]$/i.test(v)).map((v) => v.at(-1)));
+  if (levels.size === 1 && levels.has('2') === picks) return 'tied'; // asks for a second factor
+  const named = values.filter((v) => !NOBODY.test(v) && !/^aal[12]$/i.test(v) && !(provider && !/^sso\b/i.test(v)));
+  if (named.length && picks) return 'tied'; // compared with one value
   if (!unknown.size) return 'open';
-  const yes = /::\s*bool(?:ean)?\b|\bas\s+bool(?:ean)?\b/i.test(text) && !/\bnot\b|\bis\s+false\b|\bnull\b|,\s*true\b/i.test(text.replace(/\bcurrent_setting\s*\([^()]*\)/gi, ' '));
+  const plain = text.replace(/\bcurrent_setting\s*\([^()]*\)/gi, ' ');
+  const yes = !named.length && (/::\s*bool(?:ean)?\b|\bas\s+bool(?:ean)?\b/i.test(text) || values.some((v) => /^(?:true|t|1)$/i.test(v))) && !TURNED.test(plain);
   return yes ? 'tied' : { unknown: `it uses ${[...unknown].slice(0, 3).join(', ')} from the token or a setting, and scan does not know who has it` };
 }
 
@@ -171,7 +181,7 @@ function judge(text, mask, depth = 0) {
     const r = both.map(([t, m]) => judge(t, m, depth + 1));
     return r.includes('tied') ? 'tied' : r.find((x) => x.unknown) ?? (r.includes('editable') ? 'editable' : 'open');
   }
-  const ties = /\bauth\s*\.\s*(uid|jwt)\s*\(|\bcurrent_setting\s*\(|\bauth\s*\.\s*role\s*\(\s*\)\s*=\s*'service_role'|\bowner(_id)?\s*=/i.test(text);
+  const ties = /\bauth\s*\.\s*(uid|jwt)\s*\(|\bcurrent_setting\s*\(|\bauth\s*\.\s*role\s*\(\s*\)\s*(?:=|<>|!=)\s*'service_role'|\bowner(_id)?\s*=/i.test(text);
   if (whole) return { unknown: 'it uses CASE' };
   if (restsOnOwnWords(text)) return 'editable';
   if (ties) return aboutTheUser(text);
