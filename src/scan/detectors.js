@@ -29,6 +29,9 @@ function speaksFor(file, at, options) {
 const ORIGIN_LIST = /allowed(Origins)?\s*\.(includes|has)\(|ALLOWED_ORIGINS/i;
 const MEMBER_CHECK = /\b(isMember|membership|memberships|members\.find|assertMember|requireMember|hasAccess|checkAccess|authorize|can\(|ability|permission)/i;
 const TYPE_LIST = /\b(ALLOWED_TYPES|allowedTypes|allowedMimeTypes|ALLOWED_MIME|acceptedTypes)\b|\.includes\(\s*\w*[tT]ype\s*\)/;
+// A hit, unless the code says the check. If only callers in this file say it and the function is
+// exported, the hit is listed as not checked: neither a finding nor silence.
+const unlessSaid = (said, h) => (said === false ? [h] : typeof said === 'string' ? [{ ...h, notChecked: `${said} is exported; every call in this file has the check, but another file may call it without` }] : []);
 // "attachment" where it is a header's value or asks for one, not a table or a path called attachments.
 const SAYS_ATTACHMENT = /['"`]\s*attachment(?![\w/-])|disposition[^\n]{0,80}\battachment\b|\.attachment\s*\(|\bcontentDisposition\s*\(|nosniff/i;
 
@@ -328,7 +331,7 @@ export const DETECTORS = [
       for (const m of t.matchAll(/['"]Access-Control-Allow-Origin['"]\s*[,:]\s*([^\n]+)/gi)) {
         if (/(headers\.get\(\s*['"]origin['"]\s*\)|headers\.origin|headers\[\s*['"]origin['"]\s*\]|\bget\(\s*['"]origin['"]\s*\))/i.test(m[1])) {
           const scope = speaksFor(file, m.index); if (scope === null) break;
-          if (scope(ORIGIN_LIST) === false) out.push(hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`));
+          out.push(...unlessSaid(scope(ORIGIN_LIST), hit(t, m.index, `Access-Control-Allow-Origin set to the request origin, with credentials`)));
         }
       }
       return out;
@@ -361,7 +364,7 @@ export const DETECTORS = [
       const re = /(headers\.get\(\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\)|req\.headers\[\s*['"]x-(workspace|org|organization|tenant|team|account)[\w-]*['"]\s*\]|searchParams\.get\(\s*['"](workspace|org|organization|tenant|team)(_?id)?['"]\s*\)|req\.query\.(workspace|org|organization|tenant|team)(_?[iI]d)?\b|c\.req\.(header|query)\(\s*['"](x-)?(workspace|org|organization|tenant|team)[\w-]*['"]\s*\))/gi;
       for (const m of t.matchAll(re)) {
         const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
-        if (scope(MEMBER_CHECK) === false) out.push(hit(t, m.index, `${m[0]} with no membership check in this route or what it uses`));
+        out.push(...unlessSaid(scope(MEMBER_CHECK), hit(t, m.index, `${m[0]} with no membership check in this route or what it uses`)));
       }
       return out;
     },
@@ -395,7 +398,7 @@ export const DETECTORS = [
         const v = m[2].trim();
         if (!REQUEST.test(v) && !fromBody.has(v)) continue;
         const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
-        if (scope(TYPE_LIST) === false) out.push(hit(t, m.index, `${m[1]}: ${v} comes from the request`));
+        out.push(...unlessSaid(scope(TYPE_LIST), hit(t, m.index, `${m[1]}: ${v} comes from the request`)));
       }
       return out;
     },
@@ -415,7 +418,7 @@ export const DETECTORS = [
         if (!/(new\s+(Next)?Response\s*\(|\.setHeader\s*\(|\.writeHead\s*\(|\bres\.(set|header|type)\s*\(|\bc\.header\s*\(|\breply\.(header|type)\s*\(|\b(res|response)\.headers\.set\s*\()/.test(before)) continue;
         if (/\bfetch\s*\(|method\s*:\s*['"](PUT|POST)['"]/.test(before.slice(-150))) continue;
         const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
-        if (scope(SAYS_ATTACHMENT) === false) out.push(hit(t, m.index, `Content-Type: ${v} with no Content-Disposition: attachment in this route or what it uses`));
+        out.push(...unlessSaid(scope(SAYS_ATTACHMENT), hit(t, m.index, `Content-Type: ${v} with no Content-Disposition: attachment in this route or what it uses`)));
       }
       return out;
     },

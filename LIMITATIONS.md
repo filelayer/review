@@ -30,9 +30,9 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   Several handlers inside one object or call that scan does not recognise as routes are read as
   one.
 - **A check in the function that calls or wraps this one counts only if every place in the same
-  file that names the function has it** (FR-A04, FR-U04, FR-C02 and FR-T01 in JavaScript). scan
-  does not look at whether the check runs before the call, nor at calls from other files: a
-  function exported and used elsewhere without the check is missed.
+  file that names the function has it** (FR-A04, FR-U04, FR-C02 and FR-T01 in JavaScript). If the
+  function is also exported, it is listed as not checked, because another file may call it without
+  the check. scan does not look at whether the check runs before the call.
 - **FR-T01 from `scan` does not see headers set outside the app's code,** for example by a proxy or
   a CDN. In Python, `as_attachment=` and `content_disposition_type=` are judged call by call.
   `prove` confirms what the browser actually receives.
@@ -79,8 +79,9 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   checked when it names everyone (`*`).** scan does not read it. Policies in `jsonencode`, a
   heredoc or `aws_iam_policy_document` are read.
 - **A `/*` in the visible text of JSX can hide code in silence.** scan recognises `image/*` and
-  other file types, a `/*` stuck to a word with a closing tag after it on its line, and one that
-  nothing closes. Any other, with a `*/` later in the file, is taken for a comment up to there.
+  other file types, one whose next tag, in the 500 characters after it, is a closing one, and one
+  that nothing closes. Any other, with a `*/` later in the file, is taken for a comment up to
+  there.
 - **Detectors are lexical.** They do not follow variables or calls across files, and they never load
   the project's own parser or code. That keeps the reviewer from running code it reviews and lets it
   run with no install, at the cost of missing indirect cases.

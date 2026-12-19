@@ -113,13 +113,32 @@ test('a check in what calls or wraps a function counts if every one of them has 
     ['R', `@Controller('files')\nexport class Files {\n  @UseGuards(MembershipGuard)\n  @Get('a')\n  async a(req) { ${org} }\n  @Get('b')\n  async b(req) { ${org} }\n}\n`],
   ]) assert.equal(js('FR-A04/request-workspace', text), want, text);
   const cors = "function corsHeaders(req) {\n  return { 'Access-Control-Allow-Origin': req.headers.get('origin'),\n 'Access-Control-Allow-Credentials': 'true' };\n}\n";
+  assert.equal(js('FR-C02/reflected-header', `export ${cors}export function GET(req) { if (!ALLOWED_ORIGINS.includes(req.headers.get('origin'))) return; return corsHeaders(req); }\n`), 'N');
   assert.equal(js('FR-C02/reflected-header', `${cors}export function GET(req) { if (!ALLOWED_ORIGINS.includes(req.headers.get('origin'))) return; return corsHeaders(req); }\n`), '');
   assert.equal(js('FR-C02/reflected-header', `${cors}export function GET(req) { return corsHeaders(req); }\n`), 'R');
 });
 
 test('a /* or a // in the visible text of JSX hides nothing, and a real comment still does (N232)', () => {
   const bad = "await supabase.storage.createBucket('docs', { public: true });\n";
-  for (const before of ['<p>Only image/* files</p>;\n', '<p>src/* and lib/*</p>;\n', '<p>a/b/**</p>;\n', '<p>https://x.com</p>; ', '<p> /* </p>;\n']) assert.equal(js('FR-B04/supabase-js', `const a = ${before}${bad}${before.includes(' /* ') ? '' : '/* end */\n'}`), 'R', before);
-  for (const text of [`/* ${bad} */`, `const a = b/* ${bad} */;`, `x; // ${bad}`]) assert.equal(js('FR-B04/supabase-js', text), '', text);
+  for (const before of ['<p>Only image/* files</p>;\n', '<p>src/* and lib/*</p>;\n', '<p>a/b/**</p>;\n', '<p>https://x.com</p>; ', '<p> /* </p>;\n', '<p>use /* here</p>;\n', '<p>\n  use /* here\n</p>;\n']) assert.equal(js('FR-B04/supabase-js', `const a = ${before}${bad}${before === '<p> /* </p>;\n' ? '' : '/* end */\n'}`), 'R', before);
+  assert.equal(js('FR-B04/supabase-js', `const a = <p>a /* <b>x</b></p>;\n${bad}`), 'R', 'nothing closes it');
+  for (const text of [`/* ${bad} */`, `const a = b/* ${bad} */;`, `x; // ${bad}`, `/* <p>\n${bad}</p> */`]) assert.equal(js('FR-B04/supabase-js', text), '', text);
   assert.equal(verdict('terraform', 'policy = "{\\"Statement\\":[{\\"Effect\\":\\"Allow\\",\\n\\"Principal\\": {\\"AWS\\": \\"*\\"},\\"Action\\":\\"s3:GetObject\\"}]}"'), 'N');
+});
+
+test('an exported function whose callers in the file have the check is listed as not checked, never silent', () => {
+  const list = 'const ALLOWED_TYPES = ["image/png"];\n'; const check = 'if (!ALLOWED_TYPES.includes(req.body.type)) return;\n';
+  const sign = `async function sign(req) { ${put} return url; }\n`; const call = route(`${check}await sign(req);`); const bare = route('await sign(req);');
+  const cls = (mod, exp = 'export ') => `${list}${exp}class Files {\n  ${mod}async sign(req) { ${put} }\n  async add(req) { ${check}return this.sign(req); }\n}\n`;
+  for (const [want, text] of [
+    ['', list + sign + call], ['N', `${list}export ${sign}${call}`], ['N', `${list}${sign}${call}export { sign };\n`], ['N', `${list}${sign}${call}export { other, sign as signIt };\n`], ['N', `${list}${sign}${call}export default sign;\n`],
+    ['N', `${list}${sign}${call}module.exports = { sign };\n`], ['N', `${list}${sign}${call}exports.sign = sign;\n`], ['N', `${list}exports.sign = async (req) => { ${put} };\n${route(`${check}await exports.sign(req);`)}`], ['N', `${list}export const sign = async (req) => { ${put} };\n${call}`],
+    ['R', `${list}export ${sign}${call}${bare}`], ['R', `${list}export ${sign}`], ['R', `${list}${sign}export default sign;\n`],
+    ['N', `${list}${sign}export async function store(req) { return sign(req); }\n${route(`${check}await store(req);`)}`],
+    ['N', cls('')], ['', cls('private ')], ['', cls('', '')], ['N', `${cls('', '')}export { Files };\n`],
+    ['', `${list}export function routes(app) {\n${sign}${call}}\n`],
+  ]) assert.equal(js('FR-U04/client-type', text), want, text);
+  const d = DETECTORS.find((x) => x.id === 'FR-U04/client-type');
+  const { hits: [h] } = runOn(d.run, { rel: 'x', kind: 'js', text: `${list}export ${sign}${call}` });
+  assert.equal(h.line, 2); assert.match(h.notChecked, /^sign is exported; .* another file may call it without/);
 });

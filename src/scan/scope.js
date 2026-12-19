@@ -63,24 +63,37 @@ export function jsScopes(text, code, ends) {
     if (middleware) for (const [a, b] of applied) { if (!spend(b - a, at)) return null; parts.push(text.slice(a, b)); }
     const all = spoken(parts); all.units = around; cache.set(key, all); return all;
   };
-  // Where each function of the file is named, other than where it is declared.
+  // Names this file hands to others, and whether a function is one: another file may call it.
+  const handed = new Set();
+  for (const m of code.matchAll(/\bexport\s*\{([^{}]*)\}|\bmodule\s*\.\s*exports\s*=\s*\{([^{}]*)\}/g)) for (const n of (m[1] ?? m[2]).split(',')) handed.add(/[\w$]+/.exec(m[1] === undefined ? n.split(':').pop() : n)?.[0]);
+  for (const m of code.matchAll(/\bexport\s+default\s+([\w$]+)\s*(?=[;\n]|$)|\bexports\s*(?:\.\s*[\w$]+\s*)?=\s*([\w$]+)\s*(?=[;\n]|$)/g)) handed.add(m[1] ?? m[2]);
+  const exported = (u, outermost) => {
+    if (/^\s*(?:(?:async|static)\s+)*(?:private|protected)\b/.test(code.slice(u.start, u.start + 60))) return false;
+    if (u !== outermost) return false; // inside another function
+    const from = starts[index(starts, u.start)];
+    return handed.has(u.name) || handed.has(nameAt.get(from)) || /^\s*(?:@[\s\S]*?\s)?(?:export|(?:module\s*\.\s*)?exports)\b/.test(code.slice(from, from + 300));
+  };
+  const EXPORT_ONLY = /(?:\bexport\s+default|\bexports\s*(?:\.\s*[\w$]+\s*)?=)\s*$/;
+  // Where each function of the file is named, other than where it is declared or exported.
   let uses = null;
   const usesOf = (name) => {
     if (!uses) {
+      const lists = [...code.matchAll(/\b(?:export\s*|module\s*\.\s*exports\s*=\s*)\{[^{}]*\}/g)].map((m) => [m.index, m.index + m[0].length]);
       uses = new Map(); const names = new Set(units.map((u) => u.name).filter(Boolean)); const own = new Set(units.filter((u) => u.name).map((u) => code.indexOf(u.name, u.start)));
-      for (const m of code.matchAll(/(\.\s*)?(?<![\w$])([A-Za-z_$][\w$]*)/g)) { const at = m.index + m[0].length - m[2].length; if (names.has(m[2]) && !own.has(at) && !(m[1] && COMMON.has(m[2])) && !/(?:\bfunction\s*\*?|\b(?:const|let|var))\s*$/.test(code.slice(Math.max(0, at - 20), at))) { if (!uses.has(m[2])) uses.set(m[2], []); uses.get(m[2]).push(at); } }
+      for (const m of code.matchAll(/(\.\s*)?(?<![\w$])([A-Za-z_$][\w$]*)/g)) { const at = m.index + m[0].length - m[2].length; if (names.has(m[2]) && !own.has(at) && !(m[1] && COMMON.has(m[2])) && !/(?:\bfunction\s*\*?|\b(?:const|let|var))\s*$/.test(code.slice(Math.max(0, at - 20), at))) { if (EXPORT_ONLY.test(code.slice(Math.max(0, at - 40), at)) && /^\s*(?:[;\n]|$)/.test(code.slice(at + m[2].length, at + m[2].length + 5))) continue; if (/\bexports\s*\.\s*$/.test(code.slice(Math.max(0, at - 20), at)) && /^\s*=(?!=)/.test(code.slice(at + m[2].length, at + m[2].length + 5))) continue; if (lists.some(([a, b]) => a < at && at < b)) continue; if (!uses.has(m[2])) uses.set(m[2], []); uses.get(m[2]).push(at); } }
     }
     return uses.get(name) ?? [];
   };
-  // A pattern counts if the code at `at` says it, or if every place that calls or wraps its function does.
+  // true: the code at `at` says it, or every place that calls or wraps its function does. A function's
+  // name: the same, but that function is exported, so another file may call it without. false: neither.
   const says = (at, spend, options, re, depth = 0) => {
     const own = scopeAt(at, spend, options); if (own === null) return null;
     if (own(re) || depth === 3) return own(re);
     for (const u of own.units) {
       const list = u.name ? usesOf(u.name).filter((x) => x < u.start || x > u.end) : []; if (!list.length) continue;
-      let all = true;
-      for (const x of list) { if (!spend(20, at)) return null; const said = says(x, spend, options, re, depth + 1); if (said === null) return null; if (!said) { all = false; break; } }
-      if (all) return true;
+      let all = true; let open = exported(u, own.units[0]) ? u.name : null;
+      for (const x of list) { if (!spend(20, at)) return null; const said = says(x, spend, options, re, depth + 1); if (said === null) return null; if (!said) { all = false; break; } if (said !== true) open ??= said; }
+      if (all) return open ?? true;
     }
     return false;
   };

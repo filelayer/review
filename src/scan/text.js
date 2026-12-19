@@ -1,11 +1,11 @@
 // Small text helpers shared by the detectors. Comments are blanked (newlines kept, so line numbers
 // stay right); strings are kept, since settings live in them.
-// A /* in the visible text of JSX: image/*, or one stuck to a word with a closing tag before any */ on its line.
+// A /* in the visible text of JSX: after a file type (image/*), or with a closing tag as the first tag
+// between it and its */. In a comment that holds JSX, an opening tag comes first.
 function jsxText(src, i) {
-  if (!/\w/.test(src[i - 1] ?? '')) return false;
   if (/\b(?:image|video|audio|text|application|font|model|multipart)$/i.test(src.slice(Math.max(0, i - 12), i))) return true;
-  const line = /^[^\n]{0,300}/.exec(src.slice(i + 2, i + 302))[0]; const tag = line.indexOf('</'); const close = line.indexOf('*/');
-  return tag >= 0 && (close < 0 || tag < close);
+  const part = src.slice(i + 2, i + 502); const close = part.indexOf('*/');
+  return /<(\/?)[A-Za-z>]/.exec(close < 0 ? part : part.slice(0, close))?.[1] === '/';
 }
 export const blankJsComments = (src) => lexJs(src).text;
 
