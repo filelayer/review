@@ -4,10 +4,10 @@ import { main } from '../src/cli.js';
 
 const capture = () => { const o = { out: '', err: '' }; return { o, io: { out: { write: (s) => { o.out += s; } }, err: { write: (s) => { o.err += s; } } } }; };
 
-test('help names the maker and says it sends nothing anywhere', async () => {
+test('help names the maker and says which commands use the network', async () => {
   const { o, io } = capture();
   assert.equal(await main(['--help'], io), 0);
-  assert.match(o.out, /Made by Filelayer/); assert.match(o.out, /Sends nothing anywhere/);
+  assert.match(o.out, /Made by Filelayer/); assert.match(o.out, /No telemetry: only prove\s+\(your app\) and storage \(your storage service\) use the network/);
 });
 
 test('explain gives why, when it is not a problem, and the fix; unknown ids exit 2', async () => {

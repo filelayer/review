@@ -1,6 +1,6 @@
 // The only module in this package allowed to open a network connection
-// (tools/check-no-network.mjs enforces that). It reaches only the origins the user named for the
-// app under test, never follows a redirect to anything else, and sends only the methods it was
+// (tools/check-no-network.mjs enforces that). It reaches only the origins its caller allows: for
+// prove, the app under test; for storage, the list built in src/storage/check.js. It never follows a redirect to anything else, and sends only the methods it was
 // allowed. There is no telemetry and no other destination.
 export function makeClient({ allowedOrigins, allowedMethods = ['GET', 'HEAD', 'OPTIONS'], fetchImpl = globalThis.fetch }) {
   const patterns = allowedOrigins.filter((o) => o instanceof RegExp);

@@ -1,5 +1,5 @@
-// Gate: the package sends nothing anywhere. Exists because the promise "no telemetry, no network
-// except to the app under test" is only true if no module other than src/net/client.js can open a
+// Gate: only src/net/client.js can open a connection. Exists because the promise "no telemetry, and
+// no network except to the app (prove) or the storage service (storage) you point it at" is only true if no module other than src/net/client.js can open a
 // connection, and a dependency or a helper added later could quietly break it. It scans every file
 // under src/ (discovered, not listed) for network modules and global network calls, and fails on
 // any hit outside the one allowed module. It also fails if package.json gains a runtime

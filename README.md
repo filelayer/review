@@ -45,10 +45,18 @@ inline in a browser and whether an upload URL bounds its size.
 
 Read-only, with your own credentials: bucket policy, public access blocking, ACLs,
 anonymous listing and reads, CORS, lifecycle and versioning, and for Cloudflare R2
-the r2.dev address and custom domains. It sends only GET, HEAD and OPTIONS, only to
+the r2.dev address and custom domains. It sends only GET, HEAD and OPTIONS, to
 the endpoint, bucket and public URL you name, and runs no anonymous probe until your
 credentials have proved they reach the bucket. Credentials are read only from
 `REVIEW_*` variables, never from arguments.
+
+Three more addresses, only in these cases:
+
+- On AWS, when the bucket does not block public access by itself, two requests signed with your
+  credentials ask whether the account does: `sts.<region>.amazonaws.com` for your account
+  number, then `<account>.s3-control.<region>.amazonaws.com`.
+- On R2, if you set `REVIEW_CLOUDFLARE_ACCOUNT_ID` and `REVIEW_CLOUDFLARE_API_TOKEN`, that token
+  is sent to `api.cloudflare.com` to read the bucket's r2.dev and CORS settings.
 
 ## In GitHub
 
@@ -85,8 +93,11 @@ for each entry:
 
     { "ignore": [ { "rule": "FR-B03", "path": "public/", "reason": "marketing assets", "until": "2027-06-30" } ] }
 
-It sends nothing anywhere: no telemetry, no network calls except to the app you
-point it at, and it reads only the folder you give it. What it does not do is in
+No telemetry. Your code and findings leave your machine in two cases only: the GitHub Action
+uploads its SARIF report to your repository's code scanning, and over MCP the report goes to
+the agent that asked for it (as anything your agent reads does). Only two commands use the network:
+`prove` calls the app you point it at, and `storage` the storage service, as listed above.
+`scan` reads only the folder you give it. What it does not do is in
 [LIMITATIONS.md](LIMITATIONS.md).
 
 Made by Filelayer (https://filelayer.dev). Free and open source, Apache-2.0.

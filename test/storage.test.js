@@ -7,6 +7,8 @@ import { signHeaders, presign } from '../src/storage/sigv4.js';
 import { makeClient as makeNetClient } from '../src/net/client.js';
 import { storage, FLA_TO_FR } from '../src/storage/index.js';
 import { RULES } from '../src/rules/registry.js';
+import { readFileSync } from 'node:fs';
+import { main } from '../src/cli.js';
 import { STORAGE_FIXTURES, fakeStorage, MARKERS, CREDS } from './storage-fixtures.js';
 
 const fired = (r) => new Set(r.findings.map((f) => f.rule));
@@ -194,6 +196,16 @@ test('CLI storage: target only from its arguments, credentials only from REVIEW_
   assert.match(o.out, /FR-B01/);
   assert.ok(!o.out.includes(MARKERS.secret) && !o.out.includes(MARKERS.session));
   await assert.rejects(main(['storage', '--provider', 's3', '--bucket', 'files', '--config', 'x.json'], io(ENV)), /unknown option/);
+});
+
+test('the README and the help name every address storage can call beyond what the user names, and no public text promises "nothing anywhere"', async () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  let help = ''; await main(['--help'], { out: { write: (s) => { help += s; } }, err: { write() {} } });
+  const src = read('src/storage/check.js');
+  const hosts = [...new Set([...src.matchAll(/https:\/\/([^\s'"`/]+)/g)].map((m) => m[1].replace(/\$\{o?\.?region\}/g, '<region>').replace('${accountId}', '<account>')))].filter((h) => !/\\|\.invalid$|^s3\./.test(h)).sort();
+  assert.deepEqual(hosts, ['<account>.s3-control.<region>.amazonaws.com', 'api.cloudflare.com', 'sts.<region>.amazonaws.com']);
+  for (const [name, text] of [['README.md', read('README.md')], ['--help', help]]) for (const h of hosts) assert.ok(text.includes(h), `${name} does not name ${h}`);
+  for (const f of ['README.md', 'LIMITATIONS.md', 'CHANGELOG.md', 'package.json', 'action.yml', 'docs/DESIGN.md', 'src/cli.js', 'src/mcp/server.js']) assert.doesNotMatch(read(f), /(sends?|send) nothing\s+anywhere|no network calls? except to the app/i, f);
 });
 
 test('N128: a bucket or region that is not a valid name is refused before any request', async () => {

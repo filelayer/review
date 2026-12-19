@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// npx @filelayer/review: the CLI form. Reads only the folder it is given and sends nothing
-// anywhere, except to the app under test when the user runs `prove` against it.
+// npx @filelayer/review: the CLI form. Only two commands use the network: `prove` reaches the app
+// under test, and `storage` the user's storage service.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderRules, renderText } from './report.js';
@@ -20,7 +20,8 @@ Made by Filelayer (https://filelayer.dev). Free and open source, Apache-2.0.
 
 Reviews how an app handles its users' files: who can read or write whose files,
 buckets, signed and public URLs, link expiry and revocation, CORS, and content
-types served inline. Any app, any stack. Sends nothing anywhere.
+types served inline. Any app, any stack. No telemetry: only prove
+(your app) and storage (your storage service) use the network.
 
 Usage:
   filelayer-review [scan] [dir]      read the code in dir (default: the current folder)
@@ -39,8 +40,11 @@ Usage:
       Paste an expired URL if you can: it says the same things and grants nothing.
   filelayer-review storage --provider s3|r2|s3-compatible --bucket <name> [options]
       Read-only checks of your own bucket: policy, public access blocking, ACLs, anonymous
-      listing and reads, CORS, lifecycle and versioning. GET, HEAD and OPTIONS only, and only
-      to the endpoint, bucket and public URL you name here.
+      listing and reads, CORS, lifecycle and versioning. GET, HEAD and OPTIONS only, to
+      the endpoint, bucket and public URL you name here. Also, with your credentials:
+      on AWS, if the bucket does not block public access by itself, to
+      sts.<region>.amazonaws.com and <account>.s3-control.<region>.amazonaws.com;
+      on R2, if you set the two REVIEW_CLOUDFLARE_ variables, to api.cloudflare.com.
       --region <r>  --endpoint <url> (r2, s3-compatible)  --public-url <url>  --probe-key <key>
       --cors-origin <your app's origin>
       Credentials only from REVIEW_AWS_ACCESS_KEY_ID, REVIEW_AWS_SECRET_ACCESS_KEY and

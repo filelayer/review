@@ -1,5 +1,5 @@
 // Ported from @filelayer/audit (Apache-2.0, same maintainer). Requests go through
-// src/net/client.js (passed in as o.request), which reaches only the origins the user named.
+// src/net/client.js (passed in as o.request), which reaches only the origins check.js allows.
 // The only way the storage checks reach the network. It sends GET, HEAD and
 // OPTIONS, never a body, and refuses anything else before a byte leaves
 // (D075). Errors never carry credentials.

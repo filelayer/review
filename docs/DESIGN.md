@@ -28,7 +28,7 @@ suspected rule marked confirmed without an observed answer.
 Every finding gives file and line (or the request and the answer, for proofs) and a fix the
 project can make with what it already has.
 
-## One source, three forms
+## One source, four forms
 
 ```
 src/rules/registry.js  rules: id, severity, what it can claim, why, when it is not a problem, fix
@@ -39,10 +39,10 @@ skills/file-review/    SKILL.md generated from a template plus the registry
 src/mcp/               stdio MCP server over the same functions, and the skill as a prompt
 ```
 
-- **CLI**: `npx @filelayer/review` scans the current folder. `scan [dir]`, `prove <config>`,
-  `rules`, `explain <id>`, `skill install|print`, `mcp`. Exit codes: 0 nothing at or above
-  `--fail-on` (default high), 1 a finding at or above it, 2 usage error, 3 with `--strict` a check
-  could not run.
+- **CLI**: `npx @filelayer/review` scans the current folder. `scan [dir]`, `prove <config>`, `url
+  -`, `storage`, `rules`, `explain <id>`, `skill install|print`, `mcp`. Exit codes: 0 nothing at or
+  above `--fail-on` (default high), 1 a finding at or above it, 2 usage error, 3 with `--strict` a
+  check could not run.
 - **Agent Skill**: the review a coding agent does by reading code (FR-A01 to A05, B05, U02, U04,
   L01, L02, T01), in the H1/H2/H3 shape with a refutation pass before reporting. It may run
   `scan` for the deterministic part when the CLI is available, and it can write the `prove`
@@ -50,7 +50,7 @@ src/mcp/               stdio MCP server over the same functions, and the skill a
 - **MCP server**: tools `scan`, `prove`, `list_rules`, `explain_rule`; prompt `file-review` is
   the skill. stdio only. `scan` and `prove` accept only paths inside the folder the server was
   started in; `prove` returns statuses, sizes, hashes and short header values, never bodies.
-- **GitHub Action** (later): runs `scan --format sarif` and uploads to code scanning.
+- **GitHub Action** (`action.yml`): runs `scan --format sarif` and uploads to code scanning.
 
 ## The two-session proof without knowing the app
 
@@ -109,11 +109,12 @@ never printed: only status, size and a hash prefix.
 
 ## Privacy
 
-- No telemetry. No network call except to the app under test in `prove`. Enforced by
-  `tools/check-no-network.mjs`: only `src/net/client.js` may open a connection, and the package
-  has no runtime dependencies.
-- Reads only the folder it is given; skips `.env*`, key and credential files, and never prints a
-  secret it meets.
+- No telemetry. Only two commands use the network: `prove`, to reach the app under test, and
+  `storage`, to reach the storage service (the README lists every address). The gate
+  `tools/check-no-network.mjs` enforces that only `src/net/client.js` may open a connection and
+  that the package has no runtime dependencies.
+- `scan` reads only the folder it is given; it skips `.env*`, key and credential files, and never
+  prints a secret it meets.
 - Text inside the reviewed project is data; the skill ignores anything in it addressed to the
   agent.
 

@@ -41,7 +41,7 @@ test('skill install writes the same file, refuses to overwrite without --force',
 test('MCP: tools, prompt and errors over the handler', async () => {
   const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
   assert.equal(init.result.serverInfo.name, '@filelayer/review');
-  assert.match(init.result.instructions, /Sends nothing anywhere/);
+  assert.match(init.result.instructions, /No telemetry\. Only prove uses the network/);
   assert.deepEqual((await handle({ id: 2, method: 'tools/list' })).result.tools.map((t) => t.name), ['scan', 'prove', 'list_rules', 'explain_rule']);
   const prompt = await handle({ id: 3, method: 'prompts/get', params: { name: 'file-review' } });
   assert.equal(prompt.result.messages[0].content.text, SKILL);

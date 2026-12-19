@@ -37,7 +37,8 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   the result. A change made any other way is missed.
 - **A file with thousands of nested or unclosed calls or blocks is read only up to a point.** The
   report lists the rule, the file and the line where `scan` stopped under what it did not check.
-  The point depends on the file's size, never on time, so it is the same on every machine.
+  The point depends on the file's size, with a fixed minimum, and never on time, so it is the same
+  on every machine.
 - **Generated and minified code is not read.** A JavaScript, TypeScript or Python file under
   `generated/prisma/`, `.prisma/` or `__generated__/`, one whose first lines carry a mark that tools
   write (`@generated`, `Code generated ... DO NOT EDIT`, Prisma's or protoc's header), or one with
@@ -76,9 +77,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   or `REVIEW_PROVE_ORIGINS`), and reads sessions only from `REVIEW_SESSION_*` variables. A config
   file, which may come from the repository being reviewed, can never decide where sessions go. This
   costs one extra step to test a staging server.
-- **The skill runs inside your coding agent.** The CLI, the MCP server and the Action send nothing
-  anywhere, but the skill reads your code in the agent's context, and what your agent does with
-  that context is up to the agent and its provider.
+- **The skill and the MCP server work for your coding agent.** It reads your code in the agent's context, and the
+  MCP server gives its report, with file names and lines of evidence, to the agent that called it.
+  What your agent does with either is up to the agent and its provider. The CLI sends your code and
+  findings to no one; the Action uploads its SARIF report to your repository's code scanning.
 
 ## Forms
 
@@ -86,7 +88,7 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   has none. They appear in text, JSON and Markdown.
 - **The GitHub Action uploads the SARIF report to your repository's code scanning by default.** That
   upload is GitHub's, from your workflow; set `upload-sarif: false` to keep the report in the job.
-  The Action runs its own copy of the CLI and downloads nothing else.
+  The Action runs its own copy of the CLI; GitHub's `codeql-action` does the upload.
 - **`url` reads S3 Signature Version 4 and 2, Cloudflare R2, Supabase Storage, Google Cloud Storage
   (V4 and V2 signing) and Azure SAS URLs.** Other signed URLs are listed as not recognised.
 - **A Google Cloud Storage URL does not record its method,** so `url` cannot tell an upload URL and

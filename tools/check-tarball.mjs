@@ -5,7 +5,7 @@
 // the code reads (the skill, the rule pages, package.json itself).
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -36,7 +36,10 @@ try {
   if (!/FR-U06/.test(url.stdout)) problems.push('url - did not raise FR-U06');
   const mcp = run(bin, ['mcp'], { cwd: app, input: '{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"file-review"}}\n' });
   try { if (!/name: file-review/.test(JSON.parse(mcp.stdout.trim()).result.messages[0].content.text)) problems.push('MCP prompt is not the skill'); } catch { problems.push(`MCP did not answer: ${mcp.stderr.slice(0, 200)}`); }
-  for (const f of ['LICENSE', 'README.md', 'LIMITATIONS.md', 'CHANGELOG.md', 'skills/file-review/SKILL.md', 'schema/report.schema.json', 'rules/FR-B01.md']) if (!existsSync(join(app, 'node_modules', '@filelayer', 'review', f))) problems.push(`tarball lacks ${f}`);
+  for (const f of ['LICENSE', 'README.md', 'LIMITATIONS.md', 'CHANGELOG.md', 'docs/DESIGN.md', 'skills/file-review/SKILL.md', 'schema/report.schema.json', 'rules/FR-B01.md']) if (!existsSync(join(app, 'node_modules', '@filelayer', 'review', f))) problems.push(`tarball lacks ${f}`);
+  // A relative link in a shipped page must lead to a shipped file.
+  const shipped = join(app, 'node_modules', '@filelayer', 'review');
+  for (const f of ['README.md', 'LIMITATIONS.md', 'CHANGELOG.md', 'docs/DESIGN.md']) for (const m of readFileSync(join(shipped, f), 'utf8').matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)) if (!existsSync(join(shipped, dirname(f), m[1]))) problems.push(`${f} links to ${m[1]}, which is not in the tarball`);
   for (const f of ['test', 'tools', 'evals', 'action.yml', '.git']) if (existsSync(join(app, 'node_modules', '@filelayer', 'review', f))) problems.push(`tarball ships ${f}`);
 } catch (e) { problems.push(e.message); } finally { rmSync(tmp, { recursive: true, force: true }); }
 if (problems.length) { console.error(`check:tarball FAILED\n${problems.join('\n')}`); process.exit(1); }

@@ -22,7 +22,7 @@ function inside(root, p, file = false) {
 }
 
 export const TOOLS = [
-  { name: 'scan', description: 'Read the code in a folder and report file-security findings (buckets, signed URLs, CORS, share tokens, content types, workspace taken from the request). Read-only; sends nothing anywhere. Returns the JSON report: findings are confirmed or suspected, each with file, line and fix.',
+  { name: 'scan', description: 'Read the code in a folder and report file-security findings (buckets, signed URLs, CORS, share tokens, content types, workspace taken from the request). Read-only; makes no network requests. Returns the JSON report: findings are confirmed or suspected, each with file, line and fix.',
     inputSchema: { type: 'object', properties: { dir: { type: 'string', description: 'Folder to read: the server\'s working folder or a folder inside it' }, only: { type: 'array', items: { type: 'string' }, description: 'Rule ids to run, e.g. ["FR-U01"]' } }, required: ['dir'] } },
   { name: 'prove', description: 'Check the running app with two real sessions, as described in a review.prove.json file: can user B, or nobody, read or list user A\'s files, does a revoked link stop, is a foreign origin allowed with credentials. Sessions are read only from REVIEW_SESSION_* environment variables of this server. The app must run on this machine or at an origin the user listed in REVIEW_PROVE_ORIGINS when starting the server; the config cannot widen that. Sends only GET, HEAD and OPTIONS unless the config allows writes. Returns statuses, sizes and hashes, never response bodies.',
     inputSchema: { type: 'object', properties: { config: { type: 'string', description: 'Path to review.prove.json, inside the server\'s working folder' } }, required: ['config'] } },
@@ -38,7 +38,7 @@ export async function handle(msg, options = {}) {
   const fail = (code, message) => (id === undefined ? null : { jsonrpc: '2.0', id, error: { code, message } });
   switch (method) {
     case 'initialize':
-      return reply({ protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {}, prompts: {} }, serverInfo: { name: pkg.name, version: pkg.version }, instructions: 'File-security review for any app. Made by Filelayer (https://filelayer.dev), free and open source. Sends nothing anywhere.' });
+      return reply({ protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {}, prompts: {} }, serverInfo: { name: pkg.name, version: pkg.version }, instructions: 'File-security review for any app. Made by Filelayer (https://filelayer.dev), free and open source. No telemetry. Only prove uses the network, to reach the app under test.' });
     case 'notifications/initialized': return null;
     case 'ping': return reply({});
     case 'tools/list': return reply({ tools: TOOLS });
