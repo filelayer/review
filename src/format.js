@@ -3,13 +3,16 @@ import { ruleById } from './rules/registry.js';
 
 export const renderJson = (r) => JSON.stringify(r, null, 2) + '\n';
 
-export function renderSarif(r) {
+// place, when given: { prefix: the scanned folder from the repository's root, id: the category }.
+export function renderSarif(r, place = {}) {
+  const from = place.prefix ? `${place.prefix}/` : '';
   const used = [...new Set(r.findings.map((f) => f.rule))];
   const level = { high: 'error', medium: 'warning', low: 'note' };
   return JSON.stringify({
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',
     runs: [{
+      ...(place.id ? { automationDetails: { id: place.id } } : {}),
       tool: { driver: {
         name: r.tool.name, version: r.tool.version, informationUri: 'https://github.com/filelayer/review',
         rules: used.map((id) => { const x = ruleById(id); return { id, name: id, shortDescription: { text: x.title }, fullDescription: { text: x.why }, help: { text: `Fix: ${x.fix}\nNot a problem when: ${x.falsePositives}` }, helpUri: `https://github.com/filelayer/review/blob/main/rules/${id}.md`, defaultConfiguration: { level: level[x.severity] } }; }),
@@ -17,7 +20,7 @@ export function renderSarif(r) {
       results: r.findings.filter((f) => f.file).map((f) => ({
         ruleId: f.rule, level: level[f.severity],
         message: { text: `${f.status === 'confirmed' ? 'Confirmed' : 'Suspected'}: ${f.title}.${f.evidence ? ` ${f.evidence}.` : ''}${f.note ? ` Note: ${f.note}.` : ''}${f.dependsOn ? ` Depends on: ${f.dependsOn}` : ''} Fix: ${f.fix}` },
-        locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: f.line ?? 1 } } }],
+        locations: [{ physicalLocation: { artifactLocation: { uri: from + f.file }, region: { startLine: f.line ?? 1 } } }],
         properties: { status: f.status },
       })),
     }],

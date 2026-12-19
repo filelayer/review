@@ -6,6 +6,18 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## 0.2.1
 
+- The GitHub Action names files from the root of the repository in code scanning. In 0.2.0, and in
+  `v0` while it pointed to 0.2.0, a run with `path` other than `.` named them from that folder:
+  `route.js` instead of `apps/web/route.js`. The alert was right, but pointed to a file that does not
+  exist or to another one of the same name.
+- The Action's report for a `path` other than `.` goes to its own category in code scanning,
+  `filelayer-review/` and the path, so two folders no longer replace each other's report. A new input,
+  `category`, sets another. If you ran 0.2.0 with such a `path`, its alerts stay under
+  `filelayer-review`: delete that analysis in code scanning, or set `category: filelayer-review`.
+- The Action stops with the reason, and uploads nothing, if `path` is outside the workspace, does not
+  exist or is a file. In 0.2.0 a file gave an empty report and passed.
+- `scan --format sarif` has `--sarif-root` and `--sarif-category`, which the Action uses. Without them
+  its SARIF is as before, and so are the text, JSON and Markdown reports.
 - FR-B05 reports a policy on `storage.objects` that trusts `user_metadata`, or `raw_user_meta_data` in
   `auth.users`. Users can change both themselves, so anyone signed in could meet the condition.
   0.2.0 said nothing about it.

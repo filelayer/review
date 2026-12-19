@@ -132,6 +132,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **The GitHub Action uploads the SARIF report to your repository's code scanning by default.** That
   upload is GitHub's, from your workflow; set `upload-sarif: false` to keep the report in the job.
   The Action runs its own copy of the CLI; GitHub's `codeql-action` does the upload.
+- **In 0.2.0 the Action gave code scanning the wrong file names when `path` was not `.`.** So did `v0`
+  while it pointed to 0.2.0. They were relative to `path` and not to the repository. Fixed in 0.2.1.
+- **Some file names are still not relative to the repository.** The Action's job summary names files
+  from `path`. `scan --format sarif` run by hand names them from the folder you scan, unless you give
+  it `--sarif-root`.
 - **`url` reads S3 Signature Version 4 and 2, Cloudflare R2, Supabase Storage, Google Cloud Storage
   (V4 and V2 signing) and Azure SAS URLs.** Other signed URLs are listed as not recognised.
 - **A Google Cloud Storage URL does not record its method,** so `url` cannot tell an upload URL and

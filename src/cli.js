@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { renderRules, renderText } from './report.js';
 import { renderJson, renderSarif, renderMarkdown } from './format.js';
 import { scan, UsageError } from './scan/index.js';
+import { categoryId, pathInRepository } from './sarif-root.js';
 import { prove, loadConfig } from './prove/index.js';
 import { serve } from './mcp/server.js';
 import { analyzeUrls } from './url/analyze.js';
@@ -30,6 +31,10 @@ Usage:
       --strict                            exit 3 when part of the folder could not be analysed
       --only FR-B01,FR-U01                run only these rules
       --config <file>                     silencing file (default filelayer-review.json in dir)
+      --sarif-root <folder>               with sarif: name files from the root of the repository that
+                                          holds dir, looked for up to this folder; for code scanning
+      --sarif-category <name>             with --sarif-root: the category code scanning keeps the
+                                          report under (default filelayer-review, then dir)
   filelayer-review prove <config>    two real sessions against the running app
       same --format and --fail-on; --strict exits 3 when a check could not run.
       Sessions are read only from REVIEW_SESSION_* environment variables.
@@ -180,15 +185,21 @@ function runScan(args, io) {
     else if (a === '--strict') opt.strict = true;
     else if (a === '--only') opt.only = val().split(',').map((s) => s.trim().toUpperCase());
     else if (a === '--config') opt.config = val();
+    else if (a === '--sarif-root') opt.sarifRoot = val();
+    else if (a === '--sarif-category') opt.sarifCategory = val();
     else if (a.startsWith('-')) throw new UsageError(`unknown option ${a}`);
     else opt.dir = a;
   }
   if (!['text', 'json', 'sarif', 'markdown'].includes(opt.format)) throw new UsageError(`--format must be text, json, sarif or markdown`);
   if (!['high', 'medium', 'low', 'none'].includes(opt.failOn)) throw new UsageError(`--fail-on must be high, medium, low or none`);
   for (const id of opt.only ?? []) if (!ruleById(id)) throw new UsageError(`--only: ${id} is not a rule`);
+  if (opt.sarifRoot !== undefined && opt.format !== 'sarif') throw new UsageError('--sarif-root is only for --format sarif');
+  if (opt.sarifCategory !== undefined && opt.sarifRoot === undefined) throw new UsageError('--sarif-category needs --sarif-root');
+  let place;
+  if (opt.sarifRoot !== undefined) { const prefix = pathInRepository(opt.dir, opt.sarifRoot); place = { prefix, id: categoryId(opt.sarifCategory, prefix) }; }
   const report = scan(opt.dir, { only: opt.only, config: opt.config });
   const render = { text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown }[opt.format];
-  io.out.write(render(report));
+  io.out.write(render(report, place));
   if (opt.failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[opt.failOn])) return 1;
   if (opt.strict && report.notChecked.some((n) => /not analysed yet|over 1 MB/.test(n.reason + n.what))) return 3;
   return 0;

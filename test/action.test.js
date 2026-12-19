@@ -36,12 +36,12 @@ test('the step script works on a fixture: SARIF written, exit code passed throug
   const tmp = mkdtempSync(join(tmpdir(), 'review-action-'));
   try {
     const step = action.split('run: |')[1].split('\n    - ')[0].split('\n').map((l) => l.replace(/^ {8}/, '')).join('\n');
-    const env = { ...process.env, GITHUB_ACTION_PATH: root, RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: join(tmp, 'summary.md'), GITHUB_OUTPUT: join(tmp, 'out'), REVIEW_PATH: join(root, 'test/fixtures/FR-B01'), REVIEW_FAIL_ON: 'high' };
+    const env = { ...process.env, GITHUB_ACTION_PATH: root, GITHUB_WORKSPACE: root, REVIEW_CATEGORY: '', RUNNER_TEMP: tmp, GITHUB_STEP_SUMMARY: join(tmp, 'summary.md'), GITHUB_OUTPUT: join(tmp, 'out'), REVIEW_PATH: join(root, 'test/fixtures/FR-B01'), REVIEW_FAIL_ON: 'high' };
     const r = spawnSync('bash', ['-c', step], { env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const out = rf(join(tmp, 'out'), 'utf8');
     assert.match(out, /code=1/);
-    const sarif = JSON.parse(rf(join(tmp, 'filelayer-review.sarif'), 'utf8'));
+    const sarif = JSON.parse(rf(/sarif=(.*)/.exec(out)[1], 'utf8'));
     assert.ok(sarif.runs[0].results.some((x) => x.ruleId === 'FR-B01'));
     assert.match(rf(join(tmp, 'summary.md'), 'utf8'), /File security review/);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
