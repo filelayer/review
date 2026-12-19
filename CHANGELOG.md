@@ -8,7 +8,8 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 First release on npm.
 
-If you ran `scan` from this repository before this release, run it again. It said nothing about these:
+If you ran `scan` from this repository before this release, run it again. It said
+nothing about these, among others:
 
 - A policy on `storage.objects` open to everyone, after a policy on another table that checked the
   user.
@@ -17,6 +18,11 @@ If you ran `scan` from this repository before this release, run it again. It sai
 - A policy on `storage.objects` that asks only for someone signed in (`auth.uid() is not null`).
 - A bucket policy that lets anyone read, next to a statement with a `Deny` or a `Condition`, such as
   the usual one that refuses requests without TLS.
+- A route without a check, when another route of the same file had one (FR-A04, FR-C02, FR-T01,
+  FR-U04).
+- In YAML, a CORS rule open to every origin, next to a rule that lists its origins (FR-C01).
+
+<!-- -->
 
 - `scan`: 36 static detectors over JavaScript and TypeScript, Python, Terraform, CloudFormation, JSON
   policies and CORS, Supabase SQL and Firebase storage rules. Text, JSON, SARIF and Markdown.
