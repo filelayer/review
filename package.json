@@ -1,6 +1,6 @@
 {
   "name": "@filelayer/review",
-  "version": "0.2.1",
+  "version": "0.2.0",
   "description": "Free reviewer of user-file security for any app and any stack: who can read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS, inline content types. CLI, Agent Skill and MCP server. No telemetry.",
   "license": "Apache-2.0",
   "type": "module",

@@ -66,15 +66,18 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **FR-B05 looks for a tie to the user, it does not prove the condition.** A part of the condition
   that uses `auth.uid()`, `auth.jwt()`, `current_setting()` or compares `owner` counts as checking
   the user, except conditions that only say someone is signed in, such as `auth.uid() is not null`
-  or the token's role compared with `authenticated`. So an `or true` inside a subquery that names
-  the user is missed. A policy that passes `auth.uid()` to a function counts as checking the user.
-  For `for update`, only `using` is judged, not `with check`.
+  or the token's role compared with `authenticated`. A claim of the token compared with a value or
+  a column, or used as a yes or no, also counts as checking the user, whoever can have it. So a
+  policy that relies on `user_metadata`, which users can change themselves, is missed in silence.
+  So is a condition that almost everyone meets, such as `email_verified`, `(auth.jwt() ->>
+  'is_banned')::boolean = false`, or the token's `role` being other than `service_role`. An `or
+  true` inside a subquery that names the user is missed. A policy that passes `auth.uid()` to a
+  function counts as checking the user. For `for update`, only `using` is judged, not `with check`.
 - **What FR-B05 cannot decide is listed as not checked, with the reason:** a function of the
   project (schema-qualified, like `public.is_member`, or not a known PostgreSQL function), whose
   body scan does not read; an `or` with one side that does not check the user; a folder or file
-  name that is not the user's id; a claim of the token or a setting that scan does not know, unless
-  it is compared with a value or a column or used as a yes or no; a database role of the project; a
-  query on another table that does not name the user; and `case`.
+  name that is not the user's id; a claim of the token or a setting that scan does not know; a
+  database role of the project; a query on another table that does not name the user; and `case`.
 - **A table without its schema (`on objects`) counts as `storage` only if the same file puts
   `storage` in `search_path`.**
 - **A bucket policy written as escaped text inside a JSON or Terraform string is listed as not

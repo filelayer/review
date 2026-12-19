@@ -4,22 +4,6 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## 0.2.1
-
-- FR-B05 reports more conditions that only ask for someone signed in: the role in the token or in
-  `current_setting` compared with `authenticated`, `auth.uid()::text is not null`, and
-  `coalesce(auth.uid()::text, '') <> ''`.
-- FR-B05 lists as not checked, and no longer reports, a policy for a database role of the project
-  (`to manager`) and one for a fixed file name.
-- FR-A04, FR-C02, FR-T01 and FR-U04 no longer report a function in JavaScript when every place in
-  the file that calls or wraps it has the check, nor a class whose decorator has it. If that
-  function is exported, it is listed as not checked: another file may call it without the check.
-  FR-A04, FR-T01 and FR-U04 also read Fastify's `addHook`.
-- A bucket policy that names everyone (`*`), written as escaped text in JSON or Terraform, is listed
-  as not checked.
-- `image/*` and other file types in JSX text no longer hide the code after them. The cases left are in
-  LIMITATIONS.md.
-
 ## 0.2.0
 
 First release on npm.
@@ -48,12 +32,16 @@ nothing about these, among others:
     not read in Python is in LIMITATIONS.md.
   - Supabase SQL: policies on `storage.objects` (FR-B05) and buckets made public (FR-B04), in
     migrations written by hand or by `supabase db diff` and `supabase db dump`. A statement about
-    storage that scan cannot decide is listed as not checked, with the reason.
+    storage that scan cannot decide is listed as not checked, with the reason: for example a policy
+    for a database role of the project (`to manager`), or one that compares `storage.filename(name)`
+    with a fixed name.
   - FR-U04 carries a note saying whether the project signs its downloads as attachments or without
     asking for one, and where, or that scan cannot tell.
   - Generated and minified code is skipped and named in the report.
   - Each bucket policy statement is judged by itself (FR-B01), and a check in one route does not
-    speak for another route of the same file (FR-A04, FR-C02, FR-T01, FR-U04).
+    speak for another route of the same file (FR-A04, FR-C02, FR-T01, FR-U04). In JavaScript, a
+    check in every place of the file that calls or wraps a function counts for it; if the function
+    is exported, it is listed as not checked, because another file may call it without the check.
   - Where calls or blocks are nested or unclosed thousands of times, `scan` stops there and lists
     the file and line as not checked.
 - `prove`: two real sessions against the running app. Read-only by default; sessions only from
