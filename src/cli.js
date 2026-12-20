@@ -185,7 +185,8 @@ function scanSaying(dir, options, io) {
   return new Promise((done, fail) => {
     const worker = new Worker(new URL('./scan-worker.js', import.meta.url), { workerData: { dir, options } });
     const started = Date.now();
-    const timer = setTimeout(() => io.err.write(`Still reading ${resolve(dir)} after ${Math.round((Date.now() - started) / 1000)} s: a large folder takes a while. Ctrl-C stops it; a smaller folder makes it shorter.\n`), io.slowAfterMs ?? SLOW_AFTER_MS);
+    const stop = (io.env ?? process.env).GITHUB_ACTIONS === 'true' ? 'A smaller folder makes it shorter.' : 'Ctrl-C stops it; a smaller folder makes it shorter.'; // no Ctrl-C in a GitHub job
+    const timer = setTimeout(() => io.err.write(`Still reading ${resolve(dir)} after ${Math.round((Date.now() - started) / 1000)} s: a large folder takes a while. ${stop}\n`), io.slowAfterMs ?? SLOW_AFTER_MS);
     worker.once('message', (m) => { clearTimeout(timer); worker.terminate(); if (m.error) fail(m.error.usage ? new UsageError(m.error.message) : new Error(m.error.message)); else done(m.report); });
     worker.once('error', (e) => { clearTimeout(timer); fail(e); });
   });

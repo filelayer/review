@@ -27,10 +27,9 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   route, in a function or constant of the same file that it names, or (FR-A04, FR-T01 and FR-U04)
   in middleware added with `.use(` or Fastify's `addHook`. For these three, middleware counts only
   if it is for every path: `.use(` given the middleware alone, or the path `'/'`, `'*'` or `'/*'`
-  written in the call, or `addHook`. Middleware for one path, such as `app.use('/admin', ...)`, a
-  list, a regular expression, or a name followed by more arguments does not count, so a route it
-  protects may be reported. So may a route behind middleware given by its name, such as
-  `app.use(gate)`: scan reads the check only when it is written in the `.use(` call.
+  written in the call, or `addHook`. Anything else does not count: middleware for one path, such as
+  `app.use('/admin', ...)`, a list, a regular expression, a name followed by more arguments, or
+  middleware passed by its name, such as `app.use(gate)`. A route it protects may be reported.
   Middleware added to another router of the file, or that lets some requests through, still counts
   for every route, so a route it does not cover is missed in silence. For FR-C02, middleware does
   not count, so a route that middleware protects may be reported. One in another route of the file does not count. A check imported from another
@@ -140,9 +139,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **In 0.2.0 the Action gave code scanning the wrong file names when `path` was not `.`.** So did `v0`
   while it pointed to 0.2.0. They were relative to `path` and not to the repository. Fixed in 0.2.1.
 - **Two uses of the Action in one job need categories that differ in more than punctuation or case.**
-  GitHub's upload reads every character other than a letter, digit or `_` as `_`, and ignores case,
-  so `path: apps/web` and `path: apps-web` would share a category. The second use stops with the
-  reason and uploads nothing; set `category` on one of them.
+  GitHub's upload, `codeql-action/upload-sarif` in the version this Action pins, reads every
+  character other than a letter, digit or `_` as `_`, and ignores case (its `sanitize` in
+  `src/upload-lib.ts`), so `path: apps/web` and `path: apps-web` would share a category. The second
+  use stops with the reason and uploads nothing; set `category` on one of them.
 - **Some file names are still not relative to the repository.** The Action's job summary names files
   from `path`. `scan --format sarif` run by hand names them from the folder you scan, unless you give
   it `--sarif-root`.

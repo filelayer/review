@@ -12,8 +12,8 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - Two uses of the Action in one job whose categories GitHub reads as one, such as `path: apps/web`
   and `path: apps-web`, now stop at the second with both paths and the fix: set `category` on one.
   In 0.2.1 GitHub's upload stopped it with a message that named neither path.
-- `scan` given a file, in the CLI or over MCP, stops with exit 2 and names the folder to give
-  instead. In 0.2.1 it read nothing, reported 0 files and exited 0, which looked like a clean result.
+- `scan` given a file, in the CLI or over MCP, stops and names the folder to give instead (exit 2 in
+  the CLI). In 0.2.1 it read nothing, reported 0 files and exited 0, which looked like a clean result.
 - `scan` in the CLI and the Action says on stderr which folder it is still reading after 10 seconds,
   once, and goes on. A large folder given by mistake, such as a home folder, gave no sign until it
   ended. Over MCP the agent that called it waits as before.
