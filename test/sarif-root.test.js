@@ -26,10 +26,10 @@ const script = action.split('run: |')[1].split('\n    - ')[0].split('\n').map((l
 let n = 0;
 // Runs the Action's own first step, from the workspace, as GitHub does. It only ever reads folders this
 // file made, and the timeout ends it if the check of the workspace is lost.
-function act(path, { category = '', ws = join(tmp, 'ws'), runnerTemp, upload = 'false' } = {}) {
+function act(path, { category = '', ws = join(tmp, 'ws'), runnerTemp, upload = 'false', summary } = {}) {
   const t = runnerTemp ?? join(tmp, `run${n++}`); mkdirSync(t, { recursive: true });
   const out = join(t, `out${n++}`); writeFileSync(out, '');
-  const r = spawnSync('bash', ['-c', script], { cwd: ws, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GITHUB_ACTION_PATH: root, GITHUB_WORKSPACE: ws, RUNNER_TEMP: t, GITHUB_STEP_SUMMARY: join(t, 'summary.md'), GITHUB_OUTPUT: out, REVIEW_PATH: path, REVIEW_FAIL_ON: 'none', REVIEW_CATEGORY: category, REVIEW_UPLOAD: upload } });
+  const r = spawnSync('bash', ['-c', script], { cwd: ws, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GITHUB_ACTION_PATH: root, GITHUB_WORKSPACE: ws, RUNNER_TEMP: t, GITHUB_STEP_SUMMARY: join(t, 'summary.md'), GITHUB_OUTPUT: out, REVIEW_PATH: path, REVIEW_FAIL_ON: 'none', REVIEW_CATEGORY: category, REVIEW_UPLOAD: upload, ...(summary === undefined ? {} : { REVIEW_SUMMARY: summary }) } });
   const file = /^sarif=(.*)$/m.exec(readFileSync(out, 'utf8'))?.[1];
   const run = file && JSON.parse(readFileSync(file, 'utf8')).runs[0];
   return { status: r.status, err: r.stderr, log: r.stdout, file, id: run?.automationDetails?.id, files: run?.results.map((x) => x.locations[0].physicalLocation.artifactLocation.uri) };
@@ -126,4 +126,21 @@ test('two uses in one job whose categories GitHub reads as one stop at the secon
   assert.equal(act('apps/api', { upload: 'true', runnerTemp: t }).status, 0);
   assert.equal(act('.', { upload: 'true', runnerTemp: t }).status, 0);
   assert.equal(act('./', { upload: 'true', runnerTemp: t }).status, 2);
+});
+
+test('job-summary: false leaves the findings out of the job summary, and the report is the same', () => {
+  const summaryOf = (t) => { const f = join(t, 'summary.md'); return existsSync(f) ? readFileSync(f, 'utf8') : ''; };
+  const runs = {};
+  for (const [name, summary] of [['unset', undefined], ['true', 'true'], ['false', 'false']]) {
+    const t = join(tmp, `summary-${name}`); mkdirSync(t, { recursive: true });
+    const r = act('apps/web', { runnerTemp: t, summary });
+    assert.equal(r.status, 0, r.err);
+    runs[name] = { ...r, summary: summaryOf(t), sarif: readFileSync(r.file, 'utf8') };
+  }
+  assert.match(runs.unset.summary, /## File security review[\s\S]*FR-B01/);
+  assert.equal(runs.true.summary, runs.unset.summary);
+  assert.equal(runs.false.summary, '');
+  assert.equal(runs.false.sarif, runs.unset.sarif);
+  assert.match(action, /job-summary:[\s\S]*default: 'true'/);
+  assert.match(action, /WHERE: \$\{\{ inputs\.job-summary != 'false' && 'see the job summary' \|\| inputs\.upload-sarif == 'true' && 'see code scanning' \|\|/);
 });

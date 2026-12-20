@@ -65,9 +65,9 @@ Three more addresses, only in these cases:
         path: .              # the folder to scan, from the root of the repository
         fail-on: high        # high, medium, low or none
 
-It scans the repository, writes a summary in the job, and uploads the SARIF report to
-code scanning (needs `permissions: security-events: write`; `upload-sarif: false` to
-skip the upload). Each `path` has its own category in code scanning, so you can use the
+It scans the repository, writes a summary in the job (`job-summary: false` to leave it
+out), and uploads the SARIF report to code scanning (needs `permissions: security-events:
+write`; `upload-sarif: false` to skip the upload). Each `path` has its own category in code scanning, so you can use the
 Action once per folder; `category` sets another. The job summary names files from `path`.
 Up to 0.2.0, a `path` other than `.` gave code scanning the wrong file names. `v0` moves to each 0.x release; to pin one exactly, name its full
 commit sha instead.
@@ -98,7 +98,7 @@ for each entry:
 
 No telemetry. Your code and findings leave your machine in two cases only: the GitHub Action
 writes its findings to the job summary, which anyone who can see the repository's workflow runs
-can read, and uploads its SARIF report to your repository's code scanning; and over MCP the
+can read (`job-summary: false` leaves them out), and uploads its SARIF report to your repository's code scanning; and over MCP the
 report goes to the agent that asked for it (as anything your agent reads does). The skill runs inside your coding
 agent, which reads your code under its own terms. Only two commands use the network:
 `prove` calls the app you point it at, and `storage` the storage service, as listed above.

@@ -122,8 +122,8 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   the agent that called it. What your agent does with either is up to the agent and its provider.
   The CLI sends your code and findings to no one; the Action writes its findings, with file, line
   and evidence, to the job summary (also with `upload-sarif: false`), which anyone who can see the
-  repository's workflow runs can read, and uploads its SARIF report to your repository's code
-  scanning.
+  repository's workflow runs can read, unless you set `job-summary: false`, and uploads its SARIF
+  report to your repository's code scanning.
 
 ## Forms
 

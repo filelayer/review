@@ -14,6 +14,9 @@ inputs:
   upload-sarif:
     description: Upload the SARIF report to this repository's code scanning (needs permissions security-events write). Set to false to keep the report in the job only.
     default: 'true'
+  job-summary:
+    description: Write the findings, with file, line and evidence, to the job summary, which anyone who can see the repository's workflow runs can read. Set to false to leave them out of it.
+    default: 'true'
   category:
     description: Category code scanning keeps the report under. By default filelayer-review, followed by path when it is not the whole repository, so two folders do not replace each other's report.
     default: ''
@@ -31,6 +34,7 @@ runs:
         REVIEW_FAIL_ON: ${{ inputs.fail-on }}
         REVIEW_CATEGORY: ${{ inputs.category }}
         REVIEW_UPLOAD: ${{ inputs.upload-sarif }}
+        REVIEW_SUMMARY: ${{ inputs.job-summary }}
       run: |
         out="$RUNNER_TEMP/filelayer-review.$$.sarif"
         set +e
@@ -50,7 +54,7 @@ runs:
           fi
           printf '%s\t%s\n' "$mine" "$REVIEW_PATH" >> "$seen"
         fi
-        node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format markdown --fail-on none >> "$GITHUB_STEP_SUMMARY"
+        if [ "$REVIEW_SUMMARY" != "false" ]; then node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format markdown --fail-on none >> "$GITHUB_STEP_SUMMARY"; fi
         echo "sarif=$out" >> "$GITHUB_OUTPUT"
         echo "code=$code" >> "$GITHUB_OUTPUT"
     - if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif != '' }}
@@ -60,6 +64,7 @@ runs:
     - shell: bash
       env:
         CODE: ${{ steps.scan.outputs.code }}
+        WHERE: ${{ inputs.job-summary != 'false' && 'see the job summary' || inputs.upload-sarif == 'true' && 'see code scanning' || 'the SARIF report is the sarif output of this action' }}
       run: |
-        if [ "$CODE" = "1" ]; then echo "File security review: findings at or above the fail-on level (see the job summary)."; exit 1; fi
+        if [ "$CODE" = "1" ]; then echo "File security review: findings at or above the fail-on level ($WHERE)."; exit 1; fi
         if [ "$CODE" != "0" ]; then echo "File security review could not run (exit $CODE)."; exit "$CODE"; fi

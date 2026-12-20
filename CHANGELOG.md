@@ -17,6 +17,8 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - `scan` in the CLI and the Action says on stderr which folder it is still reading after 10 seconds,
   once, and goes on. A large folder given by mistake, such as a home folder, gave no sign until it
   ended. Over MCP the agent that called it waits as before.
+- The Action has a `job-summary` input. Set to `false`, it leaves the findings out of the job summary,
+  which anyone who can see the repository's workflow runs can read. By default it writes them, as before.
 
 ## 0.2.1
 
