@@ -7,6 +7,7 @@ import { renderRules, renderText } from './report.js';
 import { renderJson, renderSarif, renderMarkdown } from './format.js';
 import { scan, UsageError } from './scan/index.js';
 import { categoryId, pathInRepository } from './sarif-root.js';
+import { requireFolder } from './folder.js';
 import { prove, loadConfig } from './prove/index.js';
 import { serve } from './mcp/server.js';
 import { analyzeUrls } from './url/analyze.js';
@@ -197,6 +198,7 @@ function runScan(args, io) {
   if (opt.sarifCategory !== undefined && opt.sarifRoot === undefined) throw new UsageError('--sarif-category needs --sarif-root');
   let place;
   if (opt.sarifRoot !== undefined) { const prefix = pathInRepository(opt.dir, opt.sarifRoot); place = { prefix, id: categoryId(opt.sarifCategory, prefix) }; }
+  requireFolder(opt.dir);
   const report = scan(opt.dir, { only: opt.only, config: opt.config });
   const render = { text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown }[opt.format];
   io.out.write(render(report, place));

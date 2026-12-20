@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { scan } from '../scan/index.js';
+import { scan, UsageError } from '../scan/index.js';
+import { requireFolder } from '../folder.js';
 import { prove, loadConfig } from '../prove/index.js';
 import { RULES, ruleById } from '../rules/registry.js';
 
@@ -53,6 +54,7 @@ export async function handle(msg, options = {}) {
           if (typeof a.dir !== 'string') return reply(text('dir is required', true));
           const target = inside(options.cwd ?? process.cwd(), a.dir);
           if (!target) return reply(text('dir must be the server\'s working folder or a folder inside it', true));
+          try { requireFolder(target); } catch (e) { if (e instanceof UsageError) return reply(text(e.message, true)); throw e; }
           return reply(text(JSON.stringify(scan(target, { only: a.only }), null, 2)));
         }
         if (params.name === 'prove') {

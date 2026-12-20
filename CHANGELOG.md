@@ -12,6 +12,8 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - Two uses of the Action in one job whose categories GitHub reads as one, such as `path: apps/web`
   and `path: apps-web`, now stop at the second with both paths and the fix: set `category` on one.
   In 0.2.1 GitHub's upload stopped it with a message that named neither path.
+- `scan` given a file, in the CLI or over MCP, stops with exit 2 and names the folder to give
+  instead. In 0.2.1 it read nothing, reported 0 files and exited 0, which looked like a clean result.
 
 ## 0.2.1
 
