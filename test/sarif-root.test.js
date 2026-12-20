@@ -93,3 +93,18 @@ test('scan by hand: SARIF without --sarif-root is as before, and the options ref
   await assert.rejects(run('scan', web, '--format', 'sarif', '--sarif-category', 'x'), /needs --sarif-root/);
   await assert.rejects(run('scan', web, '--format', 'sarif', '--sarif-root', join(tmp, 'nope')), /no such folder/);
 });
+
+test('SARIF writes file names as URIs: brackets, spaces, percent signs and colons are encoded', async () => {
+  const { uriPath } = await import('../src/format.js');
+  assert.equal(uriPath('apps/web/app/[id]/route.js'), 'apps/web/app/%5Bid%5D/route.js');
+  assert.equal(uriPath('my app/100%/a#b?.js'), 'my%20app/100%25/a%23b%3F.js');
+  assert.equal(uriPath('c:/x.js'), 'c%3A/x.js');
+  assert.equal(uriPath('@scope/a+b=$1,(x)!.js'), '@scope/a+b=$1,(x)!.js');
+  assert.equal(uriPath('caf\u00e9.js'), 'caf%C3%A9.js');
+  for (const p of ['app/[id]/route.js', 'my app/100%/a#b?.js', 'caf\u00e9/x.js']) assert.equal(decodeURIComponent(uriPath(p)), p);
+  put('ws', 'apps', 'shop', 'app', '[id]', 'route.js');
+  const r = act('apps/shop');
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.files, ['apps/shop/app/%5Bid%5D/route.js']);
+  assert.equal(r.id, 'filelayer-review/apps/shop/');
+});

@@ -3,6 +3,11 @@ import { ruleById } from './rules/registry.js';
 
 export const renderJson = (r) => JSON.stringify(r, null, 2) + '\n';
 
+// A SARIF uri is a URI reference, so a file name is written the way a URI writes it: [id] becomes
+// %5Bid%5D, a space %20, and a colon is encoded so that a first folder like c: is not read as a scheme.
+// The other characters a path segment allows, such as @ $ + = ( ), stay as they are, and so does /.
+export const uriPath = (path) => path.split('/').map((s) => encodeURIComponent(s).replace(/%(24|26|2B|2C|3B|3D|40)/g, (m) => decodeURIComponent(m))).join('/');
+
 // place, when given: { prefix: the scanned folder from the repository's root, id: the category }.
 export function renderSarif(r, place = {}) {
   const from = place.prefix ? `${place.prefix}/` : '';
@@ -20,7 +25,7 @@ export function renderSarif(r, place = {}) {
       results: r.findings.filter((f) => f.file).map((f) => ({
         ruleId: f.rule, level: level[f.severity],
         message: { text: `${f.status === 'confirmed' ? 'Confirmed' : 'Suspected'}: ${f.title}.${f.evidence ? ` ${f.evidence}.` : ''}${f.note ? ` Note: ${f.note}.` : ''}${f.dependsOn ? ` Depends on: ${f.dependsOn}` : ''} Fix: ${f.fix}` },
-        locations: [{ physicalLocation: { artifactLocation: { uri: from + f.file }, region: { startLine: f.line ?? 1 } } }],
+        locations: [{ physicalLocation: { artifactLocation: { uri: uriPath(from + f.file) }, region: { startLine: f.line ?? 1 } } }],
         properties: { status: f.status },
       })),
     }],

@@ -4,6 +4,12 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
+  is `%20`. In 0.2.1 code scanning warned that such a name was "not a valid URI". It shows the file
+  by its own name either way. Text, JSON and Markdown reports are unchanged.
+
 ## 0.2.1
 
 - The GitHub Action names files from the root of the repository in code scanning. In 0.2.0, and in
