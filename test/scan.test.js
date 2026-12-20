@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { listFixtures, scanOne, FIXTURES } from './fixtures.js';
 import { DETECTORS } from '../src/scan/detectors.js';
+import { UsageError } from '../src/scan/index.js';
 import { RULES } from '../src/rules/registry.js';
 import { scan } from '../src/scan/index.js';
 import { main } from '../src/cli.js';
@@ -270,4 +271,26 @@ test('Python FR-T01 is judged per call: an attachment in one view does not hide 
     const r = scan(dir, { ignores: [] });
     assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-T01').map((f) => `${f.file}:${f.line}`).sort(), ['dj.py:5', 'dj.py:7', 'st.py:5']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a long read says on stderr which folder it is reading, and the report is the same', async () => {
+  const dir = join(FIXTURES, 'FR-B03');
+  const run = async (extra, args = [dir, '--format', 'json', '--fail-on', 'none']) => {
+    const o = { out: '', err: '' };
+    const code = await main(['scan', ...args], { out: { write: (s) => { o.out += s; } }, err: { write: (s) => { o.err += s; } }, ...extra });
+    return Object.defineProperty(o, 'code', { value: code, enumerable: true });
+  };
+  const quick = await run({});
+  assert.equal(quick.err, ''); assert.equal(quick.code, 0); assert.ok(JSON.parse(quick.out).findings.length > 0);
+  const slow = await run({ slowAfterMs: 0 });
+  assert.match(slow.err, new RegExp(`^Still reading ${dir} after \\d+ s: a large folder takes a while\\. Ctrl-C stops it`));
+  assert.equal(slow.err.split('\n').length, 2, 'said once');
+  assert.equal(slow.out, quick.out); assert.equal(slow.code, quick.code);
+  // A read that ends first says nothing, then or later: the timer goes with it, and the process is not kept.
+  const early = await run({ slowAfterMs: 400 });
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(early.err, '');
+  // An error inside the read is still a usage error, with its own message.
+  const bad = join(mkdtempSync(join(tmpdir(), 'review-slow-')), 'bad.json'); writeFileSync(bad, '{ nope');
+  await assert.rejects(run({}, [dir, '--config', bad]), (e) => e instanceof UsageError && /not valid JSON/.test(e.message));
 });

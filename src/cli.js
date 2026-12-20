@@ -5,7 +5,8 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderRules, renderText } from './report.js';
 import { renderJson, renderSarif, renderMarkdown } from './format.js';
-import { scan, UsageError } from './scan/index.js';
+import { UsageError } from './scan/index.js';
+import { Worker } from 'node:worker_threads';
 import { categoryId, pathInRepository } from './sarif-root.js';
 import { requireFolder } from './folder.js';
 import { prove, loadConfig } from './prove/index.js';
@@ -176,7 +177,21 @@ async function runProve(args, io) {
   return 0;
 }
 
-function runScan(args, io) {
+// A read that takes long, such as the home folder given by mistake, gave no sign of life until it ended.
+// So after slowAfterMs the CLI says on stderr which folder it is reading, and goes on: stopping would be a
+// silent cut. scan itself is synchronous, so it runs in a worker while the timer waits here.
+const SLOW_AFTER_MS = 10_000;
+function scanSaying(dir, options, io) {
+  return new Promise((done, fail) => {
+    const worker = new Worker(new URL('./scan-worker.js', import.meta.url), { workerData: { dir, options } });
+    const started = Date.now();
+    const timer = setTimeout(() => io.err.write(`Still reading ${resolve(dir)} after ${Math.round((Date.now() - started) / 1000)} s: a large folder takes a while. Ctrl-C stops it; a smaller folder makes it shorter.\n`), io.slowAfterMs ?? SLOW_AFTER_MS);
+    worker.once('message', (m) => { clearTimeout(timer); worker.terminate(); if (m.error) fail(m.error.usage ? new UsageError(m.error.message) : new Error(m.error.message)); else done(m.report); });
+    worker.once('error', (e) => { clearTimeout(timer); fail(e); });
+  });
+}
+
+async function runScan(args, io) {
   const opt = { format: 'text', failOn: 'high', strict: false, dir: '.' };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -199,7 +214,7 @@ function runScan(args, io) {
   let place;
   if (opt.sarifRoot !== undefined) { const prefix = pathInRepository(opt.dir, opt.sarifRoot); place = { prefix, id: categoryId(opt.sarifCategory, prefix) }; }
   requireFolder(opt.dir);
-  const report = scan(opt.dir, { only: opt.only, config: opt.config });
+  const report = await scanSaying(opt.dir, { only: opt.only, config: opt.config }, io);
   const render = { text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown }[opt.format];
   io.out.write(render(report, place));
   if (opt.failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[opt.failOn])) return 1;
