@@ -134,6 +134,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   The Action runs its own copy of the CLI; GitHub's `codeql-action` does the upload.
 - **In 0.2.0 the Action gave code scanning the wrong file names when `path` was not `.`.** So did `v0`
   while it pointed to 0.2.0. They were relative to `path` and not to the repository. Fixed in 0.2.1.
+- **Two uses of the Action in one job need categories that differ in more than punctuation or case.**
+  GitHub's upload reads every character other than a letter, digit or `_` as `_`, and ignores case,
+  so `path: apps/web` and `path: apps-web` would share a category. The second use stops with the
+  reason and uploads nothing; set `category` on one of them.
 - **Some file names are still not relative to the repository.** The Action's job summary names files
   from `path`. `scan --format sarif` run by hand names them from the folder you scan, unless you give
   it `--sarif-root`.

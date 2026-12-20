@@ -9,6 +9,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
   is `%20`. In 0.2.1 code scanning warned that such a name was "not a valid URI". It shows the file
   by its own name either way. Text, JSON and Markdown reports are unchanged.
+- Two uses of the Action in one job whose categories GitHub reads as one, such as `path: apps/web`
+  and `path: apps-web`, now stop at the second with both paths and the fix: set `category` on one.
+  In 0.2.1 GitHub's upload stopped it with a message that named neither path.
 
 ## 0.2.1
 

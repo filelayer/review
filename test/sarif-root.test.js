@@ -26,10 +26,10 @@ const script = action.split('run: |')[1].split('\n    - ')[0].split('\n').map((l
 let n = 0;
 // Runs the Action's own first step, from the workspace, as GitHub does. It only ever reads folders this
 // file made, and the timeout ends it if the check of the workspace is lost.
-function act(path, { category = '', ws = join(tmp, 'ws'), runnerTemp } = {}) {
+function act(path, { category = '', ws = join(tmp, 'ws'), runnerTemp, upload = 'false' } = {}) {
   const t = runnerTemp ?? join(tmp, `run${n++}`); mkdirSync(t, { recursive: true });
   const out = join(t, `out${n++}`); writeFileSync(out, '');
-  const r = spawnSync('bash', ['-c', script], { cwd: ws, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GITHUB_ACTION_PATH: root, GITHUB_WORKSPACE: ws, RUNNER_TEMP: t, GITHUB_STEP_SUMMARY: join(t, 'summary.md'), GITHUB_OUTPUT: out, REVIEW_PATH: path, REVIEW_FAIL_ON: 'none', REVIEW_CATEGORY: category } });
+  const r = spawnSync('bash', ['-c', script], { cwd: ws, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GITHUB_ACTION_PATH: root, GITHUB_WORKSPACE: ws, RUNNER_TEMP: t, GITHUB_STEP_SUMMARY: join(t, 'summary.md'), GITHUB_OUTPUT: out, REVIEW_PATH: path, REVIEW_FAIL_ON: 'none', REVIEW_CATEGORY: category, REVIEW_UPLOAD: upload } });
   const file = /^sarif=(.*)$/m.exec(readFileSync(out, 'utf8'))?.[1];
   const run = file && JSON.parse(readFileSync(file, 'utf8')).runs[0];
   return { status: r.status, err: r.stderr, log: r.stdout, file, id: run?.automationDetails?.id, files: run?.results.map((x) => x.locations[0].physicalLocation.artifactLocation.uri) };
@@ -107,4 +107,23 @@ test('SARIF writes file names as URIs: brackets, spaces, percent signs and colon
   assert.equal(r.status, 0, r.err);
   assert.deepEqual(r.files, ['apps/shop/app/%5Bid%5D/route.js']);
   assert.equal(r.id, 'filelayer-review/apps/shop/');
+});
+
+test('two uses in one job whose categories GitHub reads as one stop at the second, before the upload', () => {
+  put('ws', 'apps-web', 'route.js'); put('ws', 'Apps', 'Web', 'route.js');
+  const job = (name) => { const t = join(tmp, name); mkdirSync(t, { recursive: true }); return t; };
+  let t = job('clash1');
+  assert.equal(act('apps/web', { upload: 'true', runnerTemp: t }).status, 0);
+  for (const p of ['apps-web', 'Apps/Web', 'apps/web']) {
+    const r = act(p, { upload: 'true', runnerTemp: t });
+    assert.equal(r.status, 2, p); assert.equal(r.file, undefined, p);
+    assert.match(r.log, new RegExp(`path ${p} goes to category filelayer-review/${p}/, which GitHub reads as the same as filelayer-review/apps/web/, the category of path apps/web earlier`), p);
+  }
+  // Its own category, a separate job or no upload: each goes through.
+  assert.equal(act('apps-web', { upload: 'true', runnerTemp: t, category: 'web-dash' }).status, 0);
+  assert.equal(act('apps-web', { upload: 'false', runnerTemp: t }).status, 0);
+  assert.equal(act('apps-web', { upload: 'true', runnerTemp: job('clash2') }).status, 0);
+  assert.equal(act('apps/api', { upload: 'true', runnerTemp: t }).status, 0);
+  assert.equal(act('.', { upload: 'true', runnerTemp: t }).status, 0);
+  assert.equal(act('./', { upload: 'true', runnerTemp: t }).status, 2);
 });

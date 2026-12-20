@@ -30,6 +30,7 @@ runs:
         REVIEW_PATH: ${{ inputs.path }}
         REVIEW_FAIL_ON: ${{ inputs.fail-on }}
         REVIEW_CATEGORY: ${{ inputs.category }}
+        REVIEW_UPLOAD: ${{ inputs.upload-sarif }}
       run: |
         out="$RUNNER_TEMP/filelayer-review.$$.sarif"
         set +e
@@ -37,6 +38,18 @@ runs:
         code=$?
         set -e
         if [ "$code" -gt 1 ]; then echo "File security review could not run (exit $code): the reason is above."; exit "$code"; fi
+        # GitHub's upload takes one report per category in a job, and reads a category with every character
+        # other than a letter, digit or _ as _, in any case: apps/web and apps-web are one. Say so before it.
+        if [ "$REVIEW_UPLOAD" = "true" ]; then
+          seen="$RUNNER_TEMP/filelayer-review.categories"; touch "$seen"
+          mine=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).runs[0]; const s = (x) => (x ?? "_").replace(/[^a-zA-Z0-9_]/g, "_").toLocaleUpperCase(); process.stdout.write(`${s(r.automationDetails?.id)}_${s(r.tool?.driver?.name)}\t${r.automationDetails?.id}`)' "$out")
+          prev=$(awk -F '\t' -v k="${mine%%$'\t'*}" '$1 == k { print $3 "\t" $2; exit }' "$seen")
+          if [ -n "$prev" ]; then
+            echo "File security review: path $REVIEW_PATH goes to category ${mine#*$'\t'}, which GitHub reads as the same as ${prev#*$'\t'}, the category of path ${prev%%$'\t'*} earlier in this job, and it takes one report per category. Set the category input of one of them. Nothing was uploaded."
+            exit 2
+          fi
+          printf '%s\t%s\n' "$mine" "$REVIEW_PATH" >> "$seen"
+        fi
         node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format markdown --fail-on none >> "$GITHUB_STEP_SUMMARY"
         echo "sarif=$out" >> "$GITHUB_OUTPUT"
         echo "code=$code" >> "$GITHUB_OUTPUT"
