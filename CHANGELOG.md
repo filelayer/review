@@ -17,6 +17,10 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - `scan` in the CLI and the Action says on stderr which folder it is still reading after 10 seconds,
   once, and goes on. A large folder given by mistake, such as a home folder, gave no sign until it
   ended. Over MCP the agent that called it waits as before.
+- FR-A04, FR-T01 and FR-U04 count middleware only if it is for every path. In 0.2.0 and 0.2.1,
+  middleware for one path, such as `app.use('/admin', ...)`, counted for every route of the file, so
+  a route outside it was not reported. Now it is, and so is a route behind middleware given a list,
+  a regular expression or a name that may be a path: check those by hand.
 - The Action has a `job-summary` input. Set to `false`, it leaves the findings out of the job summary,
   which anyone who can see the repository's workflow runs can read. By default it writes them, as before.
 

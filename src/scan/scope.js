@@ -6,6 +6,24 @@ const ROUTE = /\.\s*(?:get|post|put|patch|delete|options|head|all|route|on|handl
 // Method names too common to mean the one declared in this file.
 const COMMON = new Set(['get', 'set', 'has', 'put', 'post', 'patch', 'delete', 'head', 'options', 'all', 'use', 'json', 'send', 'text', 'map', 'filter', 'find', 'create', 'update', 'remove', 'upload', 'download', 'constructor', 'then', 'on', 'from', 'handler', 'list', 'run', 'parse']);
 
+// Middleware counts for every route of the file only if it is for every path: .use( given the middleware
+// itself (a function, a call, or one name alone), or the path '/', '*' or '/*' written in the call.
+// A path of its own, such as app.use('/admin', ...), a list, a regular expression or a name followed by
+// more arguments, which may be a path, does not count: a route outside it is reported, not missed.
+// Fastify's addHook takes the hook's name first and counts as before.
+const ALL_PATHS = new Set(['/', '*', '/*']);
+export function everyPath(statement) {
+  const m = /^\s*[\w$]+\s*\.\s*(use|addHook)\s*\(\s*/.exec(statement); if (!m) return false;
+  if (m[1] === 'addHook') return true;
+  const rest = statement.slice(m[0].length);
+  const quoted = /^(['"`])((?:\\.|(?!\1)[^\\\n])*)\1\s*,/.exec(rest);
+  if (quoted) return !/\$\{/.test(quoted[2]) && ALL_PATHS.has(quoted[2]);
+  if (/^['"`[\/]/.test(rest)) return false;
+  const name = /^[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*\s*/.exec(rest);
+  if (name && !/^(?:async|function)\b/.test(rest)) return rest[name[0].length] !== ',';
+  return true;
+}
+
 /** For JavaScript: at => a test of the text that speaks for that position, or null if it is too much to read. `code` is `text` with strings blanked. */
 export function jsScopes(text, code, ends) {
   const opens = [...ends.keys()].sort((a, b) => a - b); const opener = new Map([...ends].map(([a, b]) => [b, a]));
@@ -38,7 +56,7 @@ export function jsScopes(text, code, ends) {
   const nameAt = new Map();
   starts.forEach((from, i) => { const m = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:const|let|var|function\s*\*?|class)\s+([\w$]+)/.exec(code.slice(from, from + 200)); if (m) { nameAt.set(from, m[1]); declare(m[1], from, starts[i + 1] ?? code.length); } });
   for (const u of units) if (u.name) declare(u.name, u.start, u.end + 1, true);
-  const applied = starts.map((from, i) => [from, starts[i + 1] ?? code.length]).filter(([from]) => /^\s*[\w$]+\s*\.\s*(?:use|addHook)\s*\(/.test(code.slice(from, from + 100)));
+  const applied = starts.map((from, i) => [from, starts[i + 1] ?? code.length]).filter(([from]) => /^\s*[\w$]+\s*\.\s*(?:use|addHook)\s*\(/.test(code.slice(from, from + 100)) && everyPath(text.slice(from, from + 300)));
   const cache = new Map();
   const scopeAt = (at, spend, { middleware = false } = {}) => {
     const s = index(starts, at); const from = starts[s]; const to = starts[s + 1] ?? text.length;

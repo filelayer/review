@@ -162,3 +162,21 @@ test('FR-C02 does not count middleware: a route it may not protect is reported (
   ]) assert.equal(js('FR-C02/reflected-header', before + route), 'R', before);
   assert.equal(js('FR-C02/reflected-header', route.replace('res.set', `${no}\n  res.set`)), '', 'the check in the route counts');
 });
+
+test('FR-A04, FR-T01 and FR-U04 count middleware only if it is for every path', () => {
+  const rules = [
+    ['FR-A04/request-workspace', '', 'requireMember', "app.get('/x', async (req, res) => {\n  const org = req.query.workspaceId; createReadStream(org);\n});\n"],
+    ['FR-U04/client-type', 'const ALLOWED_TYPES = ["image/png"];\n', '(req, res, next) => { if (!ALLOWED_TYPES.includes(req.body.type)) return; next(); }', route(put)],
+    ['FR-T01/inline-serve', '', "(req, res, next) => { res.setHeader('Content-Disposition', 'attachment'); next(); }", "app.get('/files/:id', async (req, res) => {\n  const f = await File.findOne({ _id: req.params.id });\n  const stream = fs.createReadStream(f.path);\n  res.setHeader('Content-Type', f.mimetype);\n  stream.pipe(res);\n});\n"],
+  ];
+  for (const [id, pre, mw, bad] of rules) {
+    assert.equal(js(id, pre + bad), 'R', `${id} without middleware`);
+    // For every path: it speaks for the route.
+    for (const f of [`app.use(${mw});`, `app.use('/', ${mw});`, `app.use("*", ${mw});`, `app.use('/*', ${mw});`, `app.use(helmet(), ${mw});`, `fastify.addHook('onRequest', ${mw});`]) assert.equal(js(id, `${pre}${f}\n${bad}`), '', `${id}: ${f}`);
+    // A path of its own, or what may be one: the route outside it is reported (in 0.2.1 it was missed).
+    for (const f of [`app.use('/admin', ${mw});`, `app.use(\`/admin\`, ${mw});`, `app.use(\`\${base}/\`, ${mw});`, `app.use(['/admin', '/ops'], ${mw});`, `app.use(/^\\/admin/, ${mw});`,
+      `const ADMIN = '/admin';\napp.use(ADMIN, ${mw});`, `app.use(paths.admin, ${mw});`, `app.use('/api/*', ${mw});`, `app.use(cookieParser, ${mw});`]) assert.equal(js(id, `${pre}${f}\n${bad}`), 'R', `${id}: ${f}`);
+  }
+  // Declared in LIMITATIONS: middleware on another router of the file still counts for every route.
+  assert.equal(js(rules[0][0], `const admin = express.Router();\nadmin.use(requireMember);\n${rules[0][3]}`), '');
+});

@@ -25,10 +25,15 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **FR-A04, FR-T01, FR-U04 and FR-C02 look for the check in the route and in what it uses.** A
   membership test, an attachment header or an allow-list counts when it is in the same function or
   route, in a function or constant of the same file that it names, or (FR-A04, FR-T01 and FR-U04)
-  in middleware added with `.use(` or Fastify's `addHook`. For these three, middleware for one
-  path, such as `app.use('/admin', ...)`, counts for every route of the file, so a route outside it
-  is missed in silence. For FR-C02, middleware does not count, so a route that middleware protects
-  may be reported. One in another route of the file does not count. A check imported from another
+  in middleware added with `.use(` or Fastify's `addHook`. For these three, middleware counts only
+  if it is for every path: `.use(` given the middleware alone, or the path `'/'`, `'*'` or `'/*'`
+  written in the call, or `addHook`. Middleware for one path, such as `app.use('/admin', ...)`, a
+  list, a regular expression, or a name followed by more arguments does not count, so a route it
+  protects may be reported. So may a route behind middleware given by its name, such as
+  `app.use(gate)`: scan reads the check only when it is written in the `.use(` call.
+  Middleware added to another router of the file, or that lets some requests through, still counts
+  for every route, so a route it does not cover is missed in silence. For FR-C02, middleware does
+  not count, so a route that middleware protects may be reported. One in another route of the file does not count. A check imported from another
   file under a name scan does not know is not seen, so the finding may be wrong. Several handlers
   inside one object or call that scan does not recognise as routes are read as one.
 - **A check in the function that calls or wraps this one counts only if every place in the same
