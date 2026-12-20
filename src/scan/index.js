@@ -31,7 +31,11 @@ export function scan(dir, options = {}) {
   const only = options.only ? new Set(options.only) : null;
   const ignores = options.ignores ?? loadIgnores(root, options.config);
   const today = (options.today ?? new Date().toISOString().slice(0, 10));
-  const { files, stats } = walk(root);
+  // options.onSlow(seconds, files), once, when the read has taken options.slowAfterMs (10 s by default):
+  // the CLI says which folder it is still reading. It is checked as the read goes, with no timer.
+  const started = Date.now(); const slowAfter = options.slowAfterMs ?? 10_000; let said = !options.onSlow;
+  const tick = (count) => { if (!said && Date.now() - started >= slowAfter) { said = true; options.onSlow(Math.round((Date.now() - started) / 1000), count); } };
+  const { files, stats } = walk(root, tick);
   const report = newReport({ kind: 'code', dir: options.displayDir ?? dir, files: files.length });
   report.suppressed = [];
 
@@ -39,6 +43,7 @@ export function scan(dir, options = {}) {
   const tooNested = (what, file, line) => report.notChecked.push({ what: `${what} in ${file.rel} from line ${line}`, reason: 'too many nested or unclosed calls or blocks to read the rest of the file' });
   const seen = new Set(); // one finding per rule and line
   for (const file of files) {
+    tick(files.length);
     for (const d of detectors) {
       if (!d.kinds.includes(file.kind)) continue;
       const { hits, cut } = runOn(d.run, file);

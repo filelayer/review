@@ -283,7 +283,7 @@ test('a long read says on stderr which folder it is reading, and the report is t
   const quick = await run({});
   assert.equal(quick.err, ''); assert.equal(quick.code, 0); assert.ok(JSON.parse(quick.out).findings.length > 0);
   const slow = await run({ slowAfterMs: 0, env: {} }); // not the runner's own: CI has GITHUB_ACTIONS set
-  assert.match(slow.err, new RegExp(`^Still reading ${dir} after \\d+ s: a large folder takes a while\\. Ctrl-C stops it`));
+  assert.match(slow.err, new RegExp(`^Still reading ${dir} after \\d+ s, \\d+ files so far: a large folder takes a while\\. Ctrl-C stops it`));
   assert.equal(slow.err.split('\n').length, 2, 'said once');
   assert.equal(slow.out, quick.out); assert.equal(slow.code, quick.code);
   // In a GitHub job there is no Ctrl-C to press.

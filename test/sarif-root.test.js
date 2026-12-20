@@ -142,5 +142,10 @@ test('job-summary: false leaves the findings out of the job summary, and the rep
   assert.equal(runs.false.summary, '');
   assert.equal(runs.false.sarif, runs.unset.sarif);
   assert.match(action, /job-summary:[\s\S]*default: 'true'/);
-  assert.match(action, /WHERE: \$\{\{ inputs\.job-summary != 'false' && 'see the job summary' \|\| inputs\.upload-sarif == 'true' && 'see code scanning' \|\|/);
+  // The last step says where the findings are, run as GitHub runs it.
+  const last = action.split('run: |').pop().split('\n').map((l) => l.replace(/^ {8}/, '')).join('\n');
+  for (const [summary, upload, where] of [['true', 'true', 'see the job summary'], ['false', 'true', 'see code scanning'], ['false', 'false', 'the SARIF report is the sarif output of this action']]) {
+    const r = spawnSync('bash', ['-c', last], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, CODE: '1', REVIEW_SUMMARY: summary, REVIEW_UPLOAD: upload } });
+    assert.equal(r.status, 1); assert.equal(r.stdout, `File security review: findings at or above the fail-on level (${where}).\n`);
+  }
 });

@@ -33,13 +33,15 @@ export function kindOf(name) {
   return null;
 }
 
-export function walk(root) {
+// tick(count) is called at every entry, with the files kept so far, so that scan can tell a long read.
+export function walk(root, tick = () => {}) {
   const files = [];
   const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: [], notAnalysed: {} };
   const visit = (dir) => {
     let names;
     try { names = readdirSync(dir); } catch { return; }
     for (const name of names.sort()) {
+      tick(files.length);
       const abs = join(dir, name);
       let st;
       try { st = lstatSync(abs); } catch { continue; }
