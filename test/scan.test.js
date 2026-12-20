@@ -286,6 +286,8 @@ test('a long read says on stderr which folder it is reading, and the report is t
   assert.match(slow.err, new RegExp(`^Still reading ${dir} after \\d+ s, \\d+ files so far: a large folder takes a while\\. Ctrl-C stops it`));
   assert.equal(slow.err.split('\n').length, 2, 'said once');
   assert.equal(slow.out, quick.out); assert.equal(slow.code, quick.code);
+  const say = async (files) => { let e = ''; (await import('../src/cli.js')).sayingSlow('.', { err: { write: (s) => { e += s; } }, env: {} })(12, files); return e; };
+  assert.match(await say(1), / after 12 s, 1 file so far: /); assert.match(await say(0), / 0 files so far: /); assert.match(await say(2), / 2 files so far: /);
   // In a GitHub job there is no Ctrl-C to press.
   const job = await run({ slowAfterMs: 0, env: { GITHUB_ACTIONS: 'true' } });
   assert.match(job.err, /a large folder takes a while\. A smaller folder makes it shorter\.\n$/); assert.doesNotMatch(job.err, /Ctrl-C/);

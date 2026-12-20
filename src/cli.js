@@ -179,9 +179,9 @@ async function runProve(args, io) {
 // A read that takes long, such as the home folder given by mistake, gave no sign of life until it ended.
 // So after slowAfterMs scan calls back, and the CLI says on stderr which folder it is reading, once, and
 // goes on: stopping would be a silent cut.
-const sayingSlow = (dir, io) => (seconds, files) => {
+export const sayingSlow = (dir, io) => (seconds, files) => {
   const stop = (io.env ?? process.env).GITHUB_ACTIONS === 'true' ? 'A smaller folder makes it shorter.' : 'Ctrl-C stops it; a smaller folder makes it shorter.'; // no Ctrl-C in a GitHub job
-  io.err.write(`Still reading ${resolve(dir)} after ${seconds} s, ${files} files so far: a large folder takes a while. ${stop}\n`);
+  io.err.write(`Still reading ${resolve(dir)} after ${seconds} s, ${files} ${files === 1 ? 'file' : 'files'} so far: a large folder takes a while. ${stop}\n`);
 };
 
 async function runScan(args, io) {

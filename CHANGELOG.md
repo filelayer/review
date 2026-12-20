@@ -20,7 +20,8 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - FR-A04, FR-T01 and FR-U04 count middleware only if it is for every path. In 0.2.0 and 0.2.1,
   middleware for one path, such as `app.use('/admin', ...)`, counted for every route of the file, so
   a route outside it was not reported. Now it is, and so is a route behind middleware given a list,
-  a regular expression or a name that may be a path: check those by hand.
+  a regular expression or a name that may be a path: check those by hand. LIMITATIONS now says that
+  middleware passed by its name, such as `app.use(gate)`, does not count.
 - The Action has a `job-summary` input. Set to `false`, it leaves the findings out of the job summary,
   which anyone who can see the repository's workflow runs can read. By default it writes them, as before.
 
