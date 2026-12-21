@@ -183,4 +183,5 @@ test('FR-A04, FR-T01 and FR-U04 count middleware only if it is for every path', 
   const gate = '(req, res, next) => { requireMember(req); next(); }';
   assert.equal(js(rules[0][0], `app.use(${gate});\n${rules[0][3]}`), '', 'the check written in the call');
   for (const decl of [`const gate = ${gate};`, 'function gate(req, res, next) { requireMember(req); next(); }']) assert.equal(js(rules[0][0], `${decl}\napp.use(gate);\n${rules[0][3]}`), 'R', decl);
+  assert.equal(js(rules[0][0], `function gate() { return ${gate}; }\napp.use(gate());\n${rules[0][3]}`), 'R', 'app.use(gate())');
 });
