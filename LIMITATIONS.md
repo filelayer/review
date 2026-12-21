@@ -28,8 +28,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   in middleware added with `.use(` or Fastify's `addHook`. For these three, middleware counts only
   if it is for every path: `.use(` given the middleware alone, or the path `'/'`, `'*'` or `'/*'`
   written in the call, or `addHook`. Anything else does not count: middleware for one path, such as
-  `app.use('/admin', ...)`, a list, a regular expression, a name followed by more arguments, or
-  middleware passed by its name, such as `app.use(gate)`. A route it protects may be reported.
+  `app.use('/admin', ...)`, a list, a regular expression, or a name followed by more arguments. A
+  route it protects may be reported. Even for every path, scan reads only what is written in the
+  `.use(` call: a check written there counts, and so does a name scan reads as a check, such as
+  `requireMember`, but a function given by another name, such as `app.use(gate)`, is not followed
+  to where it is written, so a route that `gate` protects may be reported.
   Middleware added to another router of the file, or that lets some requests through, still counts
   for every route, so a route it does not cover is missed in silence. For FR-C02, middleware does
   not count, so a route that middleware protects may be reported. One in another route of the file does not count. A check imported from another
