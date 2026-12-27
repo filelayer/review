@@ -21,7 +21,7 @@ import { newReport, addFinding } from './legacy-report.js';
 import { makeClient as makeNetClient } from '../net/client.js';
 
 const PUBLIC_GROUPS = ['http://acs.amazonaws.com/groups/global/AllUsers', 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers'];
-const WRITE_METHODS = ['PUT', 'POST', 'DELETE'];
+import { WRITE_METHODS, classifyCors, brokenConditions } from '../cors.js';
 const R2_HOST = /\.r2\.cloudflarestorage\.com$/;
 const R2_DEV = /\.r2\.dev$/;
 const CF_API = 'https://api.cloudflare.com/client/v4';
@@ -64,6 +64,7 @@ function parseCorsXml(xml) {
     origins: tags(r, 'AllowedOrigin'),
     methods: tags(r, 'AllowedMethod').map((m) => m.toUpperCase()),
     headers: tags(r, 'AllowedHeader').map((h) => h.toLowerCase()),
+    expose: tags(r, 'ExposeHeader'),
   }));
 }
 
@@ -73,10 +74,17 @@ function parseCorsCf(result) {
     origins: r.allowed?.origins ?? [],
     methods: (r.allowed?.methods ?? []).map((m) => m.toUpperCase()),
     headers: (r.allowed?.headers ?? []).map((h) => h.toLowerCase()),
+    expose: r.exposeHeaders ?? [],
   }));
 }
 
-const wildcardWriteRule = (rules) => rules.find((r) => r.origins.includes('*') && r.methods.some((m) => WRITE_METHODS.includes(m)));
+// The rule with origin "*" and a write method that matters most: one under FR-C01 first, else one
+// under FR-C03 (src/cors.js holds the conditions).
+const wildcardWriteRule = (rules) => {
+  const any = rules.filter((r) => classifyCors(r));
+  const bad = any.find((r) => classifyCors(r) === 'FR-C01') ?? any[0];
+  return bad ? { rule: bad, fr: classifyCors(bad) } : null;
+};
 const allowsUploadFrom = (rules, origin) =>
   rules.some((r) => r.origins.some((p) => originMatches(p, origin)) && r.methods.includes('PUT') && (r.headers.includes('*') || r.headers.includes('content-type')));
 
@@ -375,12 +383,18 @@ export async function checkStorage(opts) {
       if (!rules) notChecked(wildcardRule, unreadable);
       else {
         checked(wildcardRule, method);
-        const bad = wildcardWriteRule(rules);
-        if (bad)
+        const w = wildcardWriteRule(rules);
+        if (w?.fr === 'FR-C03')
           find(wildcardRule, method, {
-            message: `CORS allows any origin to ${bad.methods.filter((m) => WRITE_METHODS.includes(m)).join(', ')}: a page on any website can upload or delete with a URL your app signed.`,
-            evidence: { rule: bad },
-            fix: 'List your app\'s own origins in AllowedOrigins instead of "*", and allow only the methods the browser needs.',
+            message: 'CORS allows any origin to PUT, with a closed list of headers, no credentials and no exposed header but ETag: a page on any website can upload only with a URL your app signed, and can read no response header but ETag.',
+            evidence: { rule: w.rule, fr: 'FR-C03' },
+            fix: 'Nothing is required. To narrow it, list your app\'s own origins in AllowedOrigins instead of "*".',
+          });
+        else if (w)
+          find(wildcardRule, method, {
+            message: `CORS allows any origin with ${brokenConditions(w.rule).join(', ')}: a page on any website can do more than upload with a URL your app signed.`,
+            evidence: { rule: w.rule, fr: 'FR-C01' },
+            fix: 'List your app\'s own origins in AllowedOrigins instead of "*", or keep "*" with PUT only, a closed AllowedHeaders list and no ExposeHeaders but ETag.',
           });
       }
     }
@@ -417,12 +431,32 @@ export async function checkStorage(opts) {
       if ('error' in res) notChecked(wildcardRule, `The CORS preflight could not run (${res.error}).`);
       else {
         checked(wildcardRule, 'behaviour');
-        if (allowed(res, probe))
-          find(wildcardRule, 'behaviour', {
-            message: 'A CORS preflight from an unrelated origin is allowed to PUT: any website can upload with a URL your app signed.',
-            evidence: { probeOrigin: probe, allowOrigin: res.headers.get('access-control-allow-origin') },
-            fix: 'List your app\'s own origins in the CORS policy instead of "*" (for a self-hosted service, in its server-wide CORS setting).',
-          });
+        if (allowed(res, probe)) {
+          // What else the same origin may do, each asked by another preflight (OPTIONS only; a
+          // preflight changes nothing). A preflight cannot show ExposeHeaders.
+          const ask = (m, h) => client.request({ method: 'OPTIONS', url: target, signed: false, headers: { origin: probe, 'access-control-request-method': m, ...(h ? { 'access-control-request-headers': h } : {}) } });
+          const methodOk = async (m) => { const r = await ask(m); return !('error' in r) && r.status < 400 && ['*', probe].includes(r.headers.get('access-control-allow-origin')) && (r.headers.get('access-control-allow-methods') ?? '').toUpperCase().split(/\s*,\s*/).some((x) => x === m || x === '*'); };
+          const methods = ['PUT'];
+          for (const m of ['GET', 'HEAD', 'POST', 'DELETE']) if (await methodOk(m)) methods.push(m);
+          const h = await ask('PUT', 'content-type, x-review-probe');
+          const anyHeader = !('error' in h) && h.status < 400 && /(^|,)\s*(\*|x-review-probe)\s*(,|$)/i.test(h.headers.get('access-control-allow-headers') ?? '');
+          const credentials = /^\s*true\s*$/i.test(res.headers.get('access-control-allow-credentials') ?? '');
+          const seen = { origins: ['*'], methods, headers: anyHeader ? ['*'] : ['content-type'], credentials };
+          const fr = classifyCors(seen);
+          const evidence = { probeOrigin: probe, allowOrigin: res.headers.get('access-control-allow-origin'), methods, anyHeader, credentials, fr };
+          if (fr === 'FR-C03')
+            find(wildcardRule, 'behaviour', {
+              message: 'A CORS preflight from an unrelated origin is allowed to PUT, and nothing else: no other method, no header outside a closed list and no credentials. ExposeHeaders not verified: a preflight does not show ExposeHeaders. To check it, read the bucket\'s CORS configuration (with a key allowed to read it, or on R2 with REVIEW_CLOUDFLARE_ACCOUNT_ID and REVIEW_CLOUDFLARE_API_TOKEN): it should expose no header but ETag.',
+              evidence: { ...evidence, exposeHeaders: 'not verified' },
+              fix: 'Nothing is required. To narrow it, list your app\'s own origins in the CORS policy instead of "*".',
+            });
+          else
+            find(wildcardRule, 'behaviour', {
+              message: `A CORS preflight from an unrelated origin is allowed to PUT and also ${brokenConditions(seen).join(', ')}: any website can do more than upload with a URL your app signed.`,
+              evidence,
+              fix: 'List your app\'s own origins in the CORS policy instead of "*" (for a self-hosted service, in its server-wide CORS setting), or allow only PUT with a closed header list and no credentials.',
+            });
+        }
       }
     }
     if (wants('FLA-S09')) {

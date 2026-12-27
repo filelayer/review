@@ -186,10 +186,10 @@ export const RULES = [
   // CORS.
   {
     id: 'FR-C01', category: 'cors', severity: 'high', detector: ['static', 'storage'], claims: 'confirmed',
-    title: 'Bucket CORS lets any origin write',
-    why: 'Any website can drive a visitor\'s browser to upload into your bucket with URLs your app signed.',
-    falsePositives: 'None that keeps the wildcard: list your app\'s origins instead.',
-    fix: 'List your app\'s origins in AllowedOrigins for PUT, POST and DELETE.',
+    title: 'Bucket CORS open to any origin allows more than signed uploads need',
+    why: 'Reported for bucket CORS open to any origin with a write method, unless the rule allows only PUT, with a closed list of headers, no credentials and no exposed header but ETag (FR-C03). With any other method, HEAD included, a header wildcard, credentials or other exposed headers, any website can drive a visitor\'s browser to do more in your bucket than upload with a URL your app signed.',
+    falsePositives: 'None that keeps the wildcard with those extras: list your app\'s origins instead.',
+    fix: 'List your app\'s origins in AllowedOrigins, or keep "*" with only PUT, a closed list of headers, no credentials and no exposed header but ETag.',
   },
   {
     id: 'FR-C02', category: 'cors', severity: 'high', detector: ['static', 'prove'], claims: 'suspected',
@@ -197,6 +197,14 @@ export const RULES = [
     why: 'Any website a signed-in user visits can call your file routes as that user and read the answers.',
     falsePositives: 'The reflected origin is checked against a fixed list before it is echoed.',
     fix: 'Echo only origins from a fixed list, and never combine a wildcard or a reflected origin with credentials.',
+  },
+
+  {
+    id: 'FR-C03', category: 'cors', severity: 'low', detector: ['static', 'storage'], claims: 'confirmed',
+    title: 'Bucket CORS open to any origin allows only PUT, with a closed list of headers',
+    why: 'Bucket CORS open to any origin that allows only PUT, with a closed list of headers, no credentials and no exposed header but ETag, is what signed uploads from a browser need: a page on any website can upload only with a URL your app signed. Shown as information, not as a problem.',
+    falsePositives: 'Uploads go straight from the browser to the bucket, which is what this rule allows.',
+    fix: 'Nothing is required. To narrow it, list your app\'s own origins in AllowedOrigins instead of "*".',
   },
 
   // Content types served inline.

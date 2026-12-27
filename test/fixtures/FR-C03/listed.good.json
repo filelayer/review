@@ -1,0 +1,4 @@
+[
+  { "AllowedOrigins": ["https://app.example.com"], "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["*"] },
+  { "AllowedOrigins": ["*"], "AllowedMethods": ["GET"] }
+]

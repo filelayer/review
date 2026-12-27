@@ -3,6 +3,7 @@
 // has to argue with costs more than one it does not raise. Every detector has a bad and a good
 // fixture under test/fixtures/<rule>/, and tools/check-mutation.mjs removes each detector in turn
 // and requires its bad fixture to stop raising the rule.
+import { classifyCors, brokenConditions } from '../cors.js';
 import { blankStrings, lexJs, blankHashComments, blankPyComments, pyNumericConsts, pySeconds, lineAt, balanced, closings, evalNumber, numericConsts } from './text.js';
 import { sqlViews, storagePolicies, publicBuckets } from './sql.js';
 import { bucketPolicies, yamlMapping } from './policy.js';
@@ -83,6 +84,50 @@ function* blocks(text, re) {
     if (!spend(body.length, m.index)) return;
     yield { m, body };
   }
+}
+
+// Bucket CORS rules in a file, each classified by src/cors.js. Results are kept per file so the
+// FR-C01 and FR-C03 detectors read the file once between them.
+const corsCache = new WeakMap();
+const corsEvidence = (rule, r) => rule === 'FR-C03'
+  ? 'AllowedOrigins ["*"] with PUT only, a closed header list and no exposed header but ETag'
+  : `AllowedOrigins ["*"] with ${r.methods.join(', ')}${brokenConditions(r).filter((x) => !x.startsWith('methods')).map((x) => `, ${x}`).join('')}`;
+function corsHits(file, kind) {
+  if (corsCache.has(file)) return corsCache.get(file);
+  const t = prep(file); const out = [];
+  const add = (offset, r) => { const rule = classifyCors(r); if (rule) out.push({ ...hit(t, offset, corsEvidence(rule, r)), rule }); };
+  if (kind === 'terraform') {
+    const list = (body, name) => { const m = new RegExp(`${name}\\s*=\\s*\\[([^\\][]*)\\]`).exec(body); return m ? [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]) : []; };
+    for (const { m, body } of blocks(t, /cors_rule\s*\{/g)) add(m.index, { origins: list(body, 'allowed_origins'), methods: list(body, 'allowed_methods'), headers: list(body, 'allowed_headers'), expose: list(body, 'expose_headers') });
+  } else if (kind === 'json') {
+    let data; try { data = JSON.parse(t); } catch { corsCache.set(file, out); return out; }
+    let cursor = 0;
+    const arr = (x) => (Array.isArray(x) ? x : []);
+    const stack = [data]; // not recursive: a file may nest deeper than the call stack
+    while (stack.length) {
+      const v = stack.pop();
+      if (!v || typeof v !== 'object') continue;
+      if (Array.isArray(v.AllowedOrigins)) {
+        const at = t.indexOf('"AllowedOrigins"', cursor);
+        cursor = at < 0 ? t.length : at + 1;
+        if (Array.isArray(v.AllowedMethods)) add(Math.max(at, 0), { origins: v.AllowedOrigins, methods: v.AllowedMethods, headers: arr(v.AllowedHeaders), expose: arr(v.ExposeHeaders ?? v.ExposedHeaders) }); // S3 API: ExposeHeaders; CloudFormation: ExposedHeaders
+      }
+      const inside = Object.values(v); for (let i = inside.length - 1; i >= 0; i--) stack.push(inside[i]);
+    }
+  } else {
+    // YAML: each rule is the mapping that holds AllowedOrigins.
+    const items = (raw) => raw.replace(/^\s*\[|\]\s*$/g, '').split(/,|\n/).map((x) => x.replace(/^\s*-\s*/, '').trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+    const field = (block, name) => items(new RegExp(`${name}["']?\\s*:(\\s*\\[[^\\][]*\\]|(?:\\s*\\n[ \\t]*-[^\\n]+)+)`).exec(block)?.[1] ?? '');
+    for (const m of t.matchAll(/(?<![\w-])["']?AllowedOrigins["']?\s*:/g)) {
+      const st = m.index; const line = t.slice(t.lastIndexOf('\n', st) + 1, st); const brace = line.lastIndexOf('{');
+      const [from, to] = brace >= 0 ? [st - line.length + brace, st - line.length + brace + balanced(t, st - line.length + brace).length + 2] : yamlMapping(t, st);
+      if (!spend(to - from, st)) break;
+      const block = t.slice(from, to);
+      add(st, { origins: field(block, 'AllowedOrigins'), methods: field(block, 'AllowedMethods'), headers: field(block, 'AllowedHeaders'), expose: field(block, 'Exposed?Headers') });
+    }
+  }
+  corsCache.set(file, out);
+  return out;
 }
 
 export const DETECTORS = [
@@ -264,52 +309,13 @@ export const DETECTORS = [
     },
   },
 
-  // FR-C01: bucket CORS that lets any origin write.
-  {
-    id: 'FR-C01/terraform', rule: 'FR-C01', kinds: ['terraform'],
-    run(file) {
-      const t = prep(file); const out = [];
-      for (const { m, body } of blocks(t, /cors_rule\s*\{/g)) {
-        if (/allowed_origins\s*=\s*\[[^\][]*"\*"/.test(body) && /allowed_methods\s*=\s*\[[^\][]*"(PUT|POST|DELETE)"/.test(body)) out.push(hit(t, m.index, 'cors_rule allowed_origins ["*"] with a write method'));
-      }
-      return out;
-    },
-  },
-  {
-    id: 'FR-C01/json-yaml', rule: 'FR-C01', kinds: ['json', 'yaml'],
-    run(file) {
-      const t = prep(file); const out = [];
-      const writes = (methods) => methods.some((m) => /^(PUT|POST|DELETE)$/i.test(String(m)));
-      const any = (origins) => origins.some((o) => String(o).trim() === '*');
-      if (file.kind === 'json') {
-        let data; try { data = JSON.parse(t); } catch { return out; }
-        let cursor = 0;
-        const stack = [data]; // not recursive: a file may nest deeper than the call stack
-        while (stack.length) {
-          const v = stack.pop();
-          if (!v || typeof v !== 'object') continue;
-          if (Array.isArray(v.AllowedOrigins)) {
-            const at = t.indexOf('"AllowedOrigins"', cursor);
-            cursor = at < 0 ? t.length : at + 1;
-            if (Array.isArray(v.AllowedMethods) && any(v.AllowedOrigins) && writes(v.AllowedMethods)) out.push(hit(t, Math.max(at, 0), `AllowedOrigins ["*"] with ${v.AllowedMethods.join(', ')}`));
-          }
-          const inside = Object.values(v); for (let i = inside.length - 1; i >= 0; i--) stack.push(inside[i]);
-        }
-        return out;
-      }
-      // YAML: each rule is the mapping that holds AllowedOrigins.
-      for (const m of t.matchAll(/(?<![\w-])["']?AllowedOrigins["']?\s*:/g)) {
-        const st = m.index; const line = t.slice(t.lastIndexOf('\n', st) + 1, st); const brace = line.lastIndexOf('{');
-        const [from, to] = brace >= 0 ? [st - line.length + brace, st - line.length + brace + balanced(t, st - line.length + brace).length + 2] : yamlMapping(t, st);
-        if (!spend(to - from, st)) break;
-        const block = t.slice(from, to);
-        const origins = /AllowedOrigins["']?\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
-        const methods = /AllowedMethods["']?\s*:(\s*\[[^\][]*\]|(?:\s*\n[ \t]*-[^\n]+)+)/.exec(block)?.[1] ?? '';
-        if (/(^|[\s\[,-])["']?\*["']?(\s|,|\]|$)/m.test(origins) && /\b(PUT|POST|DELETE)\b/.test(methods)) out.push(hit(t, st, 'AllowedOrigins * with a write method'));
-      }
-      return out;
-    },
-  },
+  // FR-C01 and FR-C03: bucket CORS with origin "*" and a write method. src/cors.js decides which:
+  // FR-C03 (informational) only when the rule allows PUT alone, a closed header list, no
+  // credentials and no exposed header but ETag; FR-C01 otherwise.
+  ...['FR-C01', 'FR-C03'].flatMap((rule) => [
+    { id: `${rule}/terraform`, rule, kinds: ['terraform'], run: (file) => corsHits(file, 'terraform').filter((h) => h.rule === rule) },
+    { id: `${rule}/json-yaml`, rule, kinds: ['json', 'yaml'], run: (file) => corsHits(file, file.kind).filter((h) => h.rule === rule) },
+  ]),
 
   // FR-C02: API CORS that reflects any origin with credentials.
   {

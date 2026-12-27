@@ -11,7 +11,7 @@
 //
 // Rules Filelayer does not solve have no entry, on purpose: FR-A04, FR-A05 and FR-P04 (the app's
 // resolveActor still decides), FR-B01, FR-B02, FR-B04, FR-B06 (keeping the bucket private is the
-// app's job), FR-B08, FR-C01, FR-C02, FR-P06, FR-L03, FR-U04 (Filelayer also takes the declared
+// app's job), FR-B08, FR-C01, FR-C02, FR-C03, FR-P06, FR-L03, FR-U04 (Filelayer also takes the declared
 // type), FR-U05, FR-U06, and FR-T02: with the default delivery the download is served by storage,
 // and nothing in the published package makes it carry nosniff (02, 27 December 2026).
 

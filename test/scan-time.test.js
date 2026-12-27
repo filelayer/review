@@ -86,7 +86,7 @@ test('Supabase SQL with quoted names, as supabase db diff and db dump write it, 
 });
 
 test('JSON nested deeper than the call stack is read, not crashed on', () => {
-  const cors = '{"AllowedOrigins":["*"],"AllowedMethods":["PUT"]}'; const n = 100_000;
+  const cors = '{"AllowedOrigins":["*"],"AllowedMethods":["PUT","DELETE"]}'; const n = 100_000;
   const r = withFiles({ 'c.json': `${'['.repeat(n)}${cors}${']'.repeat(n)}` }, (dir) => scan(dir, { ignores: [] }));
   assert.deepEqual(r.findings.map((f) => f.rule), ['FR-C01']);
 });
@@ -94,7 +94,7 @@ test('JSON nested deeper than the call stack is read, not crashed on', () => {
 test('a policy on another table does not hide an open one on storage.objects, and YAML lines are right after a blank line', () => {
   const r = withFiles({
     'p.sql': 'create policy "own" on public.docs using (auth.uid() = owner);\ncreate policy "all; read" on storage.objects for select using (true);\ncreate policy last on storage.objects for insert with check (true)',
-    'c.yml': 'Rules:\n\n  - AllowedOrigins: ["*"]\n    AllowedMethods: [PUT]\n',
+    'c.yml': 'Rules:\n\n  - AllowedOrigins: ["*"]\n    AllowedMethods: [PUT, DELETE]\n',
   }, (dir) => scan(dir, { ignores: [] }));
   assert.deepEqual(r.findings.map((f) => `${f.rule} ${f.file}:${f.line}`).sort(), ['FR-B05 p.sql:2', 'FR-B05 p.sql:3', 'FR-C01 c.yml:3']);
 });

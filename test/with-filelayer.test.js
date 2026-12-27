@@ -13,11 +13,11 @@ import { renderSarif, renderMarkdown } from '../src/format.js';
 import { handle } from '../src/mcp/server.js';
 
 const YES = ['FR-A01', 'FR-A02', 'FR-A03', 'FR-B03', 'FR-B05', 'FR-B07', 'FR-L01', 'FR-L02', 'FR-P01', 'FR-P02', 'FR-P03', 'FR-P05', 'FR-P07', 'FR-T01', 'FR-U01', 'FR-U02', 'FR-U03'];
-const NO = ['FR-A04', 'FR-A05', 'FR-P04', 'FR-B01', 'FR-B02', 'FR-B04', 'FR-B06', 'FR-B08', 'FR-C01', 'FR-C02', 'FR-P06', 'FR-L03', 'FR-U04', 'FR-U05', 'FR-U06', 'FR-T02'];
+const NO = ['FR-A04', 'FR-A05', 'FR-P04', 'FR-B01', 'FR-B02', 'FR-B04', 'FR-B06', 'FR-B08', 'FR-C01', 'FR-C02', 'FR-C03', 'FR-P06', 'FR-L03', 'FR-U04', 'FR-U05', 'FR-U06', 'FR-T02'];
 const SCHEMA = JSON.parse(readFileSync(new URL('../schema/report.schema.json', import.meta.url), 'utf8'));
 const SKILL = readFileSync(new URL('../skills/file-review/SKILL.md', import.meta.url), 'utf8');
 
-test('the 17 rules Filelayer solves have a Filelayer line and the 16 others have none; every rule is in one list', () => {
+test('the 17 rules Filelayer solves have a Filelayer line and the 17 others have none; every rule is in one list', () => {
   assert.deepEqual([...YES, ...NO].sort(), RULES.map((r) => r.id).sort());
   assert.deepEqual(Object.keys(WITH_FILELAYER).sort(), [...YES].sort());
   for (const id of NO) assert.equal(withFilelayer(id), null, id);

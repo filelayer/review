@@ -22,6 +22,14 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   statement whose effect, principal or actions come from a variable, or that uses `NotAction`, is
   listed as not checked. It reads JSON, YAML and Terraform files, not policies built in JavaScript
   or Python code.
+- **Bucket CORS open to any origin that allows only PUT, with a closed list of headers, no
+  credentials and no exposed header but ETag, is not reported as FR-C01.** That rule is what signed
+  uploads from a browser need, and the signature is what protects an upload, so it is shown as
+  FR-C03, low, for information. HEAD, GET, POST or DELETE beside PUT makes it FR-C01. A bucket
+  configuration has no credentials field, so credentials are seen only by the storage check's
+  preflight; and a preflight cannot show exposed headers, so a bucket checked only by preflight is
+  FR-C03 when its other conditions hold, and the finding says that ExposeHeaders was not verified
+  and how to check it: read the bucket's CORS configuration.
 - **FR-A04, FR-T01, FR-U04 and FR-C02 look for the check in the route and in what it uses.** A
   membership test, an attachment header or an allow-list counts when it is in the same function or
   route, in a function or constant of the same file that it names, or (FR-A04, FR-T01 and FR-U04)

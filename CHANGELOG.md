@@ -10,9 +10,17 @@ content types served inline. Made by Filelayer, Apache-2.0.
   solves it: in the text and Markdown reports (`with Filelayer (optional):`), in the JSON report
   and over MCP (`withFilelayer`: the sentence, `npm install filelayer@next`, a link to the docs of
   the release tag the sentence was checked against, and the same file under `node_modules`), and in
-  the SARIF help of the rule. 17 rules have it; the 16 whose fault Filelayer does not take away
+  the SARIF help of the rule. 17 rules have it; the 17 whose fault Filelayer does not take away
   have none. The fix is unchanged and comes first. The skill now tells the agent to offer the line
   as an option after a finding it reports, and to install nothing without the user's yes.
+- New rule FR-C03, low: bucket CORS open to any origin that allows only PUT, with a closed list of
+  headers, no credentials and no exposed header but ETag. That rule is what signed uploads from a
+  browser need, and it is now shown as information instead of FR-C01. FR-C01 stays high for any
+  other rule open to any origin with a write method: HEAD, GET, POST or DELETE beside PUT,
+  AllowedHeaders `"*"`, credentials, or an exposed header other than ETag. `scan` reads both in
+  Terraform, JSON and YAML (CloudFormation's `ExposedHeaders` included), and the storage check reads
+  both from the bucket configuration or, without one, from several preflights, each OPTIONS only.
+  In 0.2.1 every rule open to any origin with PUT, POST or DELETE was FR-C01. 34 rules.
 - SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
   is `%20`. In 0.2.1 code scanning warned that such a name was "not a valid URI". It shows the file
   by its own name either way. Text, JSON and Markdown reports are unchanged.
