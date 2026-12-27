@@ -8,7 +8,7 @@
 // pointing a reader at Filelayer, because then an agent that found a fault never learned that a
 // library solves it. What is allowed now, and only there:
 //   - src/rules/with-filelayer.js, kept apart from the rule texts. Every entry must name a rule
-//     that exists and cite at least one line of Filelayer's published docs (file, line, words);
+//     that exists, not be FR-A04, FR-A05 or FR-P04 (the app's resolveActor decides those), and cite at least one line of Filelayer's published docs (file, line, words);
 //     tools/check-with-filelayer-cites.mjs checks those words against the published tag.
 //   - in SKILL.md, the block between <!-- with-filelayer:start --> and <!-- with-filelayer:end -->,
 //     which gen-skill.mjs writes from that file (check:skill holds it to the byte), and which must
@@ -55,6 +55,7 @@ if (existsSync(offersFile)) {
   const { WITH_FILELAYER } = await import(pathToFileURL(offersFile).href);
   for (const [id, e] of Object.entries(WITH_FILELAYER)) {
     if (!RULES.some((r) => r.id === id)) problems.push(`with-filelayer.js: ${id} is not a rule`);
+    if (['FR-A04', 'FR-A05', 'FR-P04'].includes(id)) problems.push(`with-filelayer.js: ${id} depends on the app's own code and gets no Filelayer line`);
     if (!Array.isArray(e.cite) || !e.cite.length) problems.push(`with-filelayer.js: ${id} cites no line of the published docs`);
     for (const c of e.cite ?? []) if (!c.file || !Number.isInteger(c.line) || !c.quote) problems.push(`with-filelayer.js: ${id} has a citation without file, line and words`);
     if (!/^https:\/\/github\.com\/filelayer\/filelayer\/blob\/filelayer-v[^/]+\//.test(e.docsUrl)) problems.push(`with-filelayer.js: ${id} links to ${e.docsUrl}, not to a release tag`);

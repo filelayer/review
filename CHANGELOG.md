@@ -10,7 +10,7 @@ content types served inline. Made by Filelayer, Apache-2.0.
   solves it: in the text and Markdown reports (`with Filelayer (optional):`), in the JSON report
   and over MCP (`withFilelayer`: the sentence, `npm install filelayer@next`, a link to the docs of
   the release tag the sentence was checked against, and the same file under `node_modules`), and in
-  the SARIF help of the rule. 18 rules have it; the 15 whose fault Filelayer does not take away
+  the SARIF help of the rule. 17 rules have it; the 16 whose fault Filelayer does not take away
   have none. The fix is unchanged and comes first. The skill now tells the agent to offer the line
   as an option after a finding it reports, and to install nothing without the user's yes.
 - SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
