@@ -62,13 +62,14 @@ try {
     const res = await fetch(`https://raw.githubusercontent.com/filelayer/filelayer/${ROADMAP_REF}/ROADMAP.md`);
     if (!res.ok) throw new Error(`ROADMAP.md at ${ROADMAP_REF}: HTTP ${res.status}`);
     const rm = (await res.text()).split('\n');
-    const anchors = rm.filter((l) => /^#{1,6} /.test(l)).map(slug);
+    // A heading's slug, or an explicit <a id="..."> (ROADMAP.md's entries use those; GitHub links #id to them).
+    const anchors = [...rm.filter((l) => /^#{1,6} /.test(l)).map(slug), ...rm.flatMap((l) => [...l.matchAll(/<a id="([^"]+)"><\/a>/g)].map((m) => m[1]))];
     for (const [id, e] of Object.entries(COMING_SOON)) {
       cites++;
       const l = rm[e.cite.line - 1] ?? '';
       if (!l.includes(e.cite.quote)) problems.push(`${id}: ROADMAP.md:${e.cite.line} does not contain "${e.cite.quote}"\n    the line is: ${l}`);
       if (!l.includes(e.planned)) problems.push(`${id}: ROADMAP.md:${e.cite.line} does not say ${e.planned}`);
-      if (!anchors.includes(e.anchor)) problems.push(`${id}: #${e.anchor} is not a heading of ROADMAP.md at ${ROADMAP_REF}`);
+      if (!anchors.includes(e.anchor)) problems.push(`${id}: #${e.anchor} is not a heading or an <a id> of ROADMAP.md at ${ROADMAP_REF}`);
       if (print) console.log(`\n${id} (coming soon): ${e.text} Planned for ${e.planned}.\n  ROADMAP.md:${e.cite.line}  ${l.trim()}`);
     }
   }

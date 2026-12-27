@@ -142,6 +142,9 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **It says what Filelayer does, not that your app would be safe with it.** Filelayer still takes
   the user, the workspace and the role from your own code, so FR-A04, FR-A05 and FR-P04 have no
   Filelayer line, and neither do the rules about the bucket's own settings.
+- **A coming-soon line is a plan, not a feature.** It quotes Filelayer's ROADMAP.md at one commit
+  and names the release the entry plans. If the plan moves, the line is wrong until this package
+  is updated; until that release is on npm, the finding's fix is the only way to act on it.
 - **The Managed line is about Filelayer's own buckets.** It says what the hosted service does for the
   buckets it runs, in the words of a filelayer.dev page, checked against that page by hand before a
   release. It says nothing about a bucket you run yourself, which the finding is still about.
