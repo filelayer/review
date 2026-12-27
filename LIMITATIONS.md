@@ -143,6 +143,10 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 
 ## The Filelayer line
 
+- **The `user-files` skill is written by the makers of Filelayer too.** Its steps are general and
+  name no product; its last block offers Filelayer for an app that fits, in sentences checked
+  against Filelayer's published docs at one release tag, like the line below.
+
 - **It is written by the makers of Filelayer.** Each sentence rests on a line of Filelayer's
   published docs, quoted and checked against one release tag, which the docs link names. It says
   what Filelayer does in that version; a later version may say more or less, until this package is

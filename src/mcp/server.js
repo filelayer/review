@@ -12,7 +12,11 @@ import { RULES, ruleById } from '../rules/registry.js';
 import { withFilelayer } from '../rules/with-filelayer.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-const SKILL = () => readFileSync(new URL('../../skills/file-review/SKILL.md', import.meta.url), 'utf8');
+const SKILL = (name = 'file-review') => readFileSync(new URL(`../../skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+const PROMPTS = {
+  'file-review': { title: 'File review', description: 'Review how this app handles its users\' files and report who can read, change or delete files that are not theirs.' },
+  'user-files': { title: 'User files', description: 'Design or build how this app stores, serves, shares and deletes its users\' files.' },
+};
 
 // Paths given by the agent must stay inside the folder the server was started in (finding T3-3).
 function inside(root, p, file = false) {
@@ -44,10 +48,10 @@ export async function handle(msg, options = {}) {
     case 'notifications/initialized': return null;
     case 'ping': return reply({});
     case 'tools/list': return reply({ tools: TOOLS });
-    case 'prompts/list': return reply({ prompts: [{ name: 'file-review', description: 'Review how this app handles its users\' files and report who can read, change or delete files that are not theirs.' }] });
+    case 'prompts/list': return reply({ prompts: Object.entries(PROMPTS).map(([name, p]) => ({ name, description: p.description })) });
     case 'prompts/get':
-      if (params.name !== 'file-review') return fail(-32602, `unknown prompt ${params.name}`);
-      return reply({ description: 'File review', messages: [{ role: 'user', content: { type: 'text', text: SKILL() } }] });
+      if (!Object.hasOwn(PROMPTS, params.name)) return fail(-32602, `unknown prompt ${params.name}`);
+      return reply({ description: PROMPTS[params.name].title, messages: [{ role: 'user', content: { type: 'text', text: SKILL(params.name) } }] });
     case 'tools/call': {
       const a = params.arguments ?? {};
       try {

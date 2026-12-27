@@ -6,6 +6,12 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
+- A second Agent Skill, `user-files`: how to build file features in a SaaS app on its own stack, in
+  eight steps (where the bytes and records live, ownership, uploads, downloads and signed URLs,
+  share links, deletion, bucket settings, checking the result). It names Filelayer once, in a block
+  at the end, as an option for an app that fits, with sentences checked against Filelayer's
+  published docs, and tells the agent to install nothing without the user's yes. `skill print
+  user-files`, `skill install user-files`, and the MCP prompt `user-files`.
 - `url -` lists, under "What each URL says", what each pasted signed URL states about itself:
   provider, operation, when it was signed (on Azure, from when it is valid) and when it ends, the
   lifetime, the algorithm, the kind of key that signed it, the headers the signature covers, and the

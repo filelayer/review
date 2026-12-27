@@ -96,8 +96,15 @@ Then ask your agent to "run the file-review skill". It reports each finding with
 line, what it depends on and a fix, tries to refute every finding before reporting it,
 and can write the `prove` config for the routes it found.
 
-As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the skill as
-the prompt `file-review`):
+A second skill, `user-files`, is for building rather than reviewing: how to store, serve,
+share and delete users' files on the app's own stack, step by step. It names Filelayer once, at
+the end, as an option for an app that fits, and tells the agent to install nothing without
+your yes:
+
+    npx @filelayer/review skill install user-files   # adds .claude/skills/user-files/SKILL.md
+
+As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the two skills as
+the prompts `file-review` and `user-files`):
 
     { "mcpServers": { "file-review": { "command": "npx", "args": ["-y", "@filelayer/review", "mcp"] } } }
 

@@ -10,7 +10,7 @@
 //
 //   node tools/check-with-filelayer-cites.mjs            # check
 //   node tools/check-with-filelayer-cites.mjs --print    # also print each sentence with its lines
-import { WITH_FILELAYER, FILELAYER_DOCS_TAG } from '../src/rules/with-filelayer.js';
+import { WITH_FILELAYER, FILELAYER_DOCS_TAG, FILELAYER_ABOUT } from '../src/rules/with-filelayer.js';
 
 const raw = (file) => `https://raw.githubusercontent.com/filelayer/filelayer/${FILELAYER_DOCS_TAG}/packages/a1/${file}`;
 const slug = (h) => h.replace(/^#+\s*/, '').trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-');
@@ -29,7 +29,8 @@ async function lines(file) {
 const problems = [];
 let cites = 0;
 try {
-  for (const [id, e] of Object.entries(WITH_FILELAYER)) {
+  // The rules' sentences, and what the user-files skill says Filelayer is (FILELAYER_ABOUT).
+  for (const [id, e] of [...Object.entries(WITH_FILELAYER), ['about (user-files skill)', FILELAYER_ABOUT]]) {
     if (!e.cite.length) problems.push(`${id}: no citation`);
     if (print) console.log(`\n${id}: ${e.text}\n  docs: ${e.docsUrl}`);
     for (const c of e.cite) {

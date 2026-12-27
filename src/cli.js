@@ -58,6 +58,8 @@ Usage:
       REVIEW_CLOUDFLARE_API_TOKEN. No other variable is read.
   filelayer-review skill print       write the file-review Agent Skill to standard output
   filelayer-review skill install     add it as .claude/skills/file-review/SKILL.md
+  filelayer-review skill print user-files    the user-files skill: how to build file features
+  filelayer-review skill install user-files  add it as .claude/skills/user-files/SKILL.md
       --dir <folder>                      install somewhere else; --force replaces an existing file
   filelayer-review mcp               run as an MCP server over stdio
   filelayer-review rules             list every rule
@@ -147,12 +149,18 @@ async function runUrl(args, io) {
   return 0;
 }
 
+const SKILL_NAMES = ['file-review', 'user-files'];
+const SKILL_ASK = { 'file-review': 'Ask your coding agent to "review file security" or "run the file-review skill".', 'user-files': 'Ask your coding agent to "add file uploads" or "use the user-files skill" when it builds file features.' };
+
 function runSkill(args, io) {
-  const skill = readFileSync(new URL('../skills/file-review/SKILL.md', import.meta.url), 'utf8');
-  const [sub, ...rest] = args;
-  if (sub === 'print') { io.out.write(skill); return 0; }
+  const [sub, ...more] = args;
+  const name = SKILL_NAMES.includes(more[0]) ? more[0] : 'file-review';
+  const rest = more[0] === name ? more.slice(1) : more;
+  if (more[0] && !more[0].startsWith('-') && !SKILL_NAMES.includes(more[0])) throw new UsageError(`unknown skill ${more[0]}: ${SKILL_NAMES.join(' or ')}`);
+  const skill = readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+  if (sub === 'print') { if (rest.length) throw new UsageError(`unknown option ${rest[0]}`); io.out.write(skill); return 0; }
   if (sub !== 'install') throw new UsageError('skill needs print or install');
-  let dir = '.claude/skills/file-review'; let force = false;
+  let dir = `.claude/skills/${name}`; let force = false;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--dir') { dir = rest[++i]; if (!dir) throw new UsageError('--dir needs a folder'); }
     else if (rest[i] === '--force') force = true;
@@ -162,7 +170,7 @@ function runSkill(args, io) {
   if (existsSync(target) && !force) throw new UsageError(`${target} already exists; use --force to replace it`);
   mkdirSync(resolve(dir), { recursive: true });
   writeFileSync(target, skill);
-  io.out.write(`wrote ${target}\nAsk your coding agent to "review file security" or "run the file-review skill".\n`);
+  io.out.write(`wrote ${target}\n${SKILL_ASK[name]}\n`);
   return 0;
 }
 
