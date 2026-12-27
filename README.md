@@ -16,6 +16,13 @@ CORS files, Supabase SQL migrations and Firebase storage rules. Other languages 
 listed as not analysed. Findings read from code are marked suspected and say what
 they depend on; confirmed means a literal setting says so.
 
+Every finding has a fix the project can make with what it already has. For the 17 rules that
+Filelayer, the library made by the makers of this review, solves, a finding also has a second,
+optional line after the fix: how Filelayer solves it, the install command, and a link to the
+line of Filelayer's published docs that says so (`withFilelayer` in the JSON report). The other
+20 rules have none. The skill tells your coding agent to offer that line as an option and to
+install nothing without your yes.
+
 With the app running, `prove` checks it with two real sessions:
 
     REVIEW_SESSION_A='Cookie: sid=...' REVIEW_SESSION_B='Cookie: sid=...' \
@@ -33,10 +40,15 @@ or `REVIEW_PROVE_ORIGINS`: a config file never decides where your sessions go. T
     npx @filelayer/review url -
 
 Paste one URL per line, then Ctrl-D. It reads them offline, removes signatures and
-session tokens before parsing, and never prints a URL back: each finding names the URL's
-host (which may carry the bucket or storage account name), never its path, key or signature.
+session tokens before parsing, and never prints a URL back: it prints the URL's host, never
+its path, key or signature. The host is shown in every finding and under "What each URL says",
+and it may carry the bucket name, the Azure storage account name or, on R2, the account id.
 It reports how long each lives, whether a long-term key signed it, whether it renders
-inline in a browser and whether an upload URL bounds its size.
+inline in a browser and whether an upload URL bounds its size. Under "What each URL says" it
+also lists, for each URL, what it states about itself: the operation, when it was signed (or, on
+Azure, from when it is valid) and when it ends, the algorithm, what kind of key signed it, the
+headers the signature covers, and the content type and disposition it asks the storage to answer
+with. File names in a disposition and access key ids are left out (`urls` in the JSON report).
 
 ## Your bucket
 
@@ -65,9 +77,10 @@ Three more addresses, only in these cases:
         path: .              # the folder to scan, from the root of the repository
         fail-on: high        # high, medium, low or none
 
-It scans the repository, writes a summary in the job, and uploads the SARIF report to
-code scanning (needs `permissions: security-events: write`; `upload-sarif: false` to
-skip the upload). Each `path` has its own category in code scanning, so you can use the
+It scans the repository, writes a summary in the job (`job-summary: false` to leave it
+out), and uploads the SARIF report to code scanning (needs `permissions: security-events:
+write`; `upload-sarif: false` to skip the upload). In a public repository, set
+`job-summary: false`, or anyone can read the findings in the run. Each `path` has its own category in code scanning, so you can use the
 Action once per folder; `category` sets another. The job summary names files from `path`.
 Up to 0.2.0, a `path` other than `.` gave code scanning the wrong file names. `v0` moves to each 0.x release; to pin one exactly, name its full
 commit sha instead.
@@ -84,8 +97,15 @@ Then ask your agent to "run the file-review skill". It reports each finding with
 line, what it depends on and a fix, tries to refute every finding before reporting it,
 and can write the `prove` config for the routes it found.
 
-As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the skill as
-the prompt `file-review`):
+A second skill, `user-files`, is for building rather than reviewing: how to store, serve,
+share and delete users' files on the app's own stack, step by step. It names Filelayer once, at
+the end, as an option for an app that fits, and tells the agent to install nothing without
+your yes:
+
+    npx @filelayer/review skill install user-files   # adds .claude/skills/user-files/SKILL.md
+
+As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the two skills as
+the prompts `file-review` and `user-files`):
 
     { "mcpServers": { "file-review": { "command": "npx", "args": ["-y", "@filelayer/review", "mcp"] } } }
 
@@ -98,7 +118,7 @@ for each entry:
 
 No telemetry. Your code and findings leave your machine in two cases only: the GitHub Action
 writes its findings to the job summary, which anyone who can see the repository's workflow runs
-can read, and uploads its SARIF report to your repository's code scanning; and over MCP the
+can read (`job-summary: false` leaves them out), and uploads its SARIF report to your repository's code scanning; and over MCP the
 report goes to the agent that asked for it (as anything your agent reads does). The skill runs inside your coding
 agent, which reads your code under its own terms. Only two commands use the network:
 `prove` calls the app you point it at, and `storage` the storage service, as listed above.

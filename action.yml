@@ -14,6 +14,9 @@ inputs:
   upload-sarif:
     description: Upload the SARIF report to this repository's code scanning (needs permissions security-events write). Set to false to keep the report in the job only.
     default: 'true'
+  job-summary:
+    description: Write the findings, with file, line and evidence, to the job summary, which anyone who can see the repository's workflow runs can read. Set to false to leave them out of it.
+    default: 'true'
   category:
     description: Category code scanning keeps the report under. By default filelayer-review, followed by path when it is not the whole repository, so two folders do not replace each other's report.
     default: ''
@@ -30,6 +33,8 @@ runs:
         REVIEW_PATH: ${{ inputs.path }}
         REVIEW_FAIL_ON: ${{ inputs.fail-on }}
         REVIEW_CATEGORY: ${{ inputs.category }}
+        REVIEW_UPLOAD: ${{ inputs.upload-sarif }}
+        REVIEW_SUMMARY: ${{ inputs.job-summary }}
       run: |
         out="$RUNNER_TEMP/filelayer-review.$$.sarif"
         set +e
@@ -37,7 +42,19 @@ runs:
         code=$?
         set -e
         if [ "$code" -gt 1 ]; then echo "File security review could not run (exit $code): the reason is above."; exit "$code"; fi
-        node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format markdown --fail-on none >> "$GITHUB_STEP_SUMMARY"
+        # GitHub's upload takes one report per category in a job, and reads a category with every character
+        # other than a letter, digit or _ as _, in any case: apps/web and apps-web are one. Say so before it.
+        if [ "$REVIEW_UPLOAD" = "true" ]; then
+          seen="$RUNNER_TEMP/filelayer-review.categories"; touch "$seen"
+          mine=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).runs[0]; const s = (x) => (x ?? "_").replace(/[^a-zA-Z0-9_]/g, "_").toLocaleUpperCase(); process.stdout.write(`${s(r.automationDetails?.id)}_${s(r.tool?.driver?.name)}\t${r.automationDetails?.id}`)' "$out")
+          prev=$(awk -F '\t' -v k="${mine%%$'\t'*}" '$1 == k { print $3 "\t" $2; exit }' "$seen")
+          if [ -n "$prev" ]; then
+            echo "File security review: path $REVIEW_PATH goes to category ${mine#*$'\t'}, which GitHub reads as the same as ${prev#*$'\t'}, the category of path ${prev%%$'\t'*} earlier in this job, and it takes one report per category. Set the category input of one of them. Nothing was uploaded."
+            exit 2
+          fi
+          printf '%s\t%s\n' "$mine" "$REVIEW_PATH" >> "$seen"
+        fi
+        if [ "$REVIEW_SUMMARY" != "false" ]; then node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format markdown --fail-on none >> "$GITHUB_STEP_SUMMARY"; fi
         echo "sarif=$out" >> "$GITHUB_OUTPUT"
         echo "code=$code" >> "$GITHUB_OUTPUT"
     - if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif != '' }}
@@ -47,6 +64,9 @@ runs:
     - shell: bash
       env:
         CODE: ${{ steps.scan.outputs.code }}
+        REVIEW_SUMMARY: ${{ inputs.job-summary }}
+        REVIEW_UPLOAD: ${{ inputs.upload-sarif }}
       run: |
-        if [ "$CODE" = "1" ]; then echo "File security review: findings at or above the fail-on level (see the job summary)."; exit 1; fi
+        if [ "$REVIEW_SUMMARY" != "false" ]; then where="see the job summary"; elif [ "$REVIEW_UPLOAD" = "true" ]; then where="see code scanning"; else where="the SARIF report is the sarif output of this action"; fi
+        if [ "$CODE" = "1" ]; then echo "File security review: findings at or above the fail-on level ($where)."; exit 1; fi
         if [ "$CODE" != "0" ]; then echo "File security review could not run (exit $CODE)."; exit "$CODE"; fi

@@ -1,7 +1,15 @@
 // JSON, SARIF 2.1.0 and Markdown renderings of a report. Text lives in report.js.
 import { ruleById } from './rules/registry.js';
+import { withFilelayer } from './rules/with-filelayer.js';
+import { inspectLines } from './url/inspect.js';
+import { withFilelayerLine } from './report.js';
 
 export const renderJson = (r) => JSON.stringify(r, null, 2) + '\n';
+
+// A SARIF uri is a URI reference, so a file name is written the way a URI writes it: [id] becomes
+// %5Bid%5D, a space %20, and a colon is encoded so that a first folder like c: is not read as a scheme.
+// The other characters a path segment allows, such as @ $ + = ( ), stay as they are, and so does /.
+export const uriPath = (path) => path.split('/').map((s) => encodeURIComponent(s).replace(/%(24|26|2B|2C|3B|3D|40)/g, (m) => decodeURIComponent(m))).join('/');
 
 // place, when given: { prefix: the scanned folder from the repository's root, id: the category }.
 export function renderSarif(r, place = {}) {
@@ -15,12 +23,12 @@ export function renderSarif(r, place = {}) {
       ...(place.id ? { automationDetails: { id: place.id } } : {}),
       tool: { driver: {
         name: r.tool.name, version: r.tool.version, informationUri: 'https://github.com/filelayer/review',
-        rules: used.map((id) => { const x = ruleById(id); return { id, name: id, shortDescription: { text: x.title }, fullDescription: { text: x.why }, help: { text: `Fix: ${x.fix}\nNot a problem when: ${x.falsePositives}` }, helpUri: `https://github.com/filelayer/review/blob/main/rules/${id}.md`, defaultConfiguration: { level: level[x.severity] } }; }),
+        rules: used.map((id) => { const x = ruleById(id); return { id, name: id, shortDescription: { text: x.title }, fullDescription: { text: x.why }, help: { text: `Fix: ${x.fix}\nNot a problem when: ${x.falsePositives}${withFilelayer(id) ? `\nWith Filelayer (optional): ${withFilelayerLine(withFilelayer(id))}` : ''}` }, helpUri: `https://github.com/filelayer/review/blob/main/rules/${id}.md`, defaultConfiguration: { level: level[x.severity] } }; }),
       } },
       results: r.findings.filter((f) => f.file).map((f) => ({
         ruleId: f.rule, level: level[f.severity],
         message: { text: `${f.status === 'confirmed' ? 'Confirmed' : 'Suspected'}: ${f.title}.${f.evidence ? ` ${f.evidence}.` : ''}${f.note ? ` Note: ${f.note}.` : ''}${f.dependsOn ? ` Depends on: ${f.dependsOn}` : ''} Fix: ${f.fix}` },
-        locations: [{ physicalLocation: { artifactLocation: { uri: from + f.file }, region: { startLine: f.line ?? 1 } } }],
+        locations: [{ physicalLocation: { artifactLocation: { uri: uriPath(from + f.file) }, region: { startLine: f.line ?? 1 } } }],
         properties: { status: f.status },
       })),
     }],
@@ -38,12 +46,18 @@ export function renderMarkdown(r) {
       if (f.note) out.push(`  - note: ${f.note}`);
       if (f.dependsOn) out.push(`  - depends on: ${f.dependsOn}`);
       out.push(`  - fix: ${f.fix}`);
+      if (f.withFilelayer) out.push(`  - with Filelayer (optional): ${withFilelayerLine(f.withFilelayer)}`);
     }
     out.push('');
   }
   if (r.proofs?.length) {
     out.push('### Checks run against the app', '', '| Result | Check | Request | Answer |', '|---|---|---|---|');
     for (const p of r.proofs) out.push(`| ${p.result}${p.rule ? ` ${p.rule}` : ''} | ${p.check} | ${p.request ? `\`${p.request}\` as ${p.as}` : ''} | ${p.answer ?? ''} |`);
+    out.push('');
+  }
+  if (r.urls?.length) {
+    out.push('### What each URL says', '');
+    for (const i of r.urls) { const [head, ...rest] = inspectLines(i); out.push(`- ${head}`, ...rest.map((l) => `  - ${l.trim()}`)); }
     out.push('');
   }
   out.push(`Checked: ${r.checked.join('; ')}`, '');

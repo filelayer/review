@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -78,4 +78,21 @@ test('MCP over real stdio: one JSON line in, one JSON line out', async () => {
   assert.deepEqual(lines[0], { jsonrpc: '2.0', id: 1, result: {} });
   assert.equal(lines.find((l) => l.error)?.error.code, -32700);
   assert.equal(JSON.parse(lines.find((l) => l.id === 2).result.content[0].text).length, RULES.length);
+});
+
+test('scan given a file stops with the folder to give, in the CLI and over MCP, instead of a clean "0 files"', async () => {
+  const folder = new URL('./fixtures/FR-B03', import.meta.url).pathname.replace(/\/$/, '');
+  const file = join(folder, 'js-acl.bad.ts');
+  for (const args of [['scan', file], [file], ['scan', file, '--format', 'sarif'], ['scan', file, '--fail-on', 'none']]) {
+    const [o, s] = io();
+    await assert.rejects(main(args, s), new RegExp(`is a file, and scan reads a folder: give the folder that holds it, ${folder}`), args.join(' '));
+    assert.equal(o.out, '', args.join(' '));
+  }
+  const cli = spawnSync(process.execPath, [new URL('../src/cli.js', import.meta.url).pathname, 'scan', file], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(cli.status, 2); assert.equal(cli.stdout, ''); assert.match(cli.stderr, /^[^\n]*is a file, and scan reads a folder/);
+  const [o, s] = io();
+  assert.equal(await main(['scan', folder, '--only', 'FR-B03', '--fail-on', 'none'], s), 0, o.err);
+  const res = await handle({ id: 9, method: 'tools/call', params: { name: 'scan', arguments: { dir: file } } });
+  assert.equal(res.result.isError, true);
+  assert.match(res.result.content[0].text, /is a file, and scan reads a folder/);
 });

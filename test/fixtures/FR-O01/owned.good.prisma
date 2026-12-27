@@ -1,0 +1,7 @@
+model File {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  size        Int
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  workspaceId String
+}

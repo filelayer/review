@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { DETECTORS, runOn } from '../src/scan/detectors.js';
 import { listFixtures } from './fixtures.js';
 
-const KIND = { ts: 'js', tsx: 'js', js: 'js', py: 'python', tf: 'terraform', json: 'json', yaml: 'yaml', sql: 'sql', rules: 'firebase' };
+const KIND = { ts: 'js', tsx: 'js', js: 'js', py: 'python', tf: 'terraform', json: 'json', yaml: 'yaml', sql: 'sql', rules: 'firebase', prisma: 'prisma' };
 const fixtures = listFixtures().map((f) => ({ ...f, lang: KIND[f.name.split('.').pop()], text: readFileSync(f.path, 'utf8').trimEnd() }));
 const read = (d, lang, text) => { const r = runOn(d.run, { rel: 'x', kind: lang, text }); assert.equal(r.cut, null); return r.hits.filter((h) => !h.notChecked); };
 const SEPARATOR = { yaml: '\n---\n' };
@@ -161,4 +161,27 @@ test('FR-C02 does not count middleware: a route it may not protect is reported (
     `fastify.register(async (app) => { app.addHook('onRequest', ${fn}); });\n`, `app.use(${fn});\n`,
   ]) assert.equal(js('FR-C02/reflected-header', before + route), 'R', before);
   assert.equal(js('FR-C02/reflected-header', route.replace('res.set', `${no}\n  res.set`)), '', 'the check in the route counts');
+});
+
+test('FR-A04, FR-T01 and FR-U04 count middleware only if it is for every path', () => {
+  const rules = [
+    ['FR-A04/request-workspace', '', 'requireMember', "app.get('/x', async (req, res) => {\n  const org = req.query.workspaceId; createReadStream(org);\n});\n"],
+    ['FR-U04/client-type', 'const ALLOWED_TYPES = ["image/png"];\n', '(req, res, next) => { if (!ALLOWED_TYPES.includes(req.body.type)) return; next(); }', route(put)],
+    ['FR-T01/inline-serve', '', "(req, res, next) => { res.setHeader('Content-Disposition', 'attachment'); next(); }", "app.get('/files/:id', async (req, res) => {\n  const f = await File.findOne({ _id: req.params.id });\n  const stream = fs.createReadStream(f.path);\n  res.setHeader('Content-Type', f.mimetype);\n  stream.pipe(res);\n});\n"],
+  ];
+  for (const [id, pre, mw, bad] of rules) {
+    assert.equal(js(id, pre + bad), 'R', `${id} without middleware`);
+    // For every path: it speaks for the route.
+    for (const f of [`app.use(${mw});`, `app.use('/', ${mw});`, `app.use("*", ${mw});`, `app.use('/*', ${mw});`, `app.use(helmet(), ${mw});`, `fastify.addHook('onRequest', ${mw});`]) assert.equal(js(id, `${pre}${f}\n${bad}`), '', `${id}: ${f}`);
+    // A path of its own, or what may be one: the route outside it is reported (in 0.2.1 it was missed).
+    for (const f of [`app.use('/admin', ${mw});`, `app.use(\`/admin\`, ${mw});`, `app.use(\`\${base}/\`, ${mw});`, `app.use(['/admin', '/ops'], ${mw});`, `app.use(/^\\/admin/, ${mw});`,
+      `const ADMIN = '/admin';\napp.use(ADMIN, ${mw});`, `app.use(paths.admin, ${mw});`, `app.use('/api/*', ${mw});`, `app.use(cookieParser, ${mw});`]) assert.equal(js(id, `${pre}${f}\n${bad}`), 'R', `${id}: ${f}`);
+  }
+  // Declared in LIMITATIONS: middleware on another router of the file still counts for every route.
+  assert.equal(js(rules[0][0], `const admin = express.Router();\nadmin.use(requireMember);\n${rules[0][3]}`), '');
+  // Declared in LIMITATIONS: only the .use( call is read; a function given by another name is not followed.
+  const gate = '(req, res, next) => { requireMember(req); next(); }';
+  assert.equal(js(rules[0][0], `app.use(${gate});\n${rules[0][3]}`), '', 'the check written in the call');
+  for (const decl of [`const gate = ${gate};`, 'function gate(req, res, next) { requireMember(req); next(); }']) assert.equal(js(rules[0][0], `${decl}\napp.use(gate);\n${rules[0][3]}`), 'R', decl);
+  assert.equal(js(rules[0][0], `function gate() { return ${gate}; }\napp.use(gate());\n${rules[0][3]}`), 'R', 'app.use(gate())');
 });

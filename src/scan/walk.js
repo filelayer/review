@@ -5,7 +5,7 @@ import { join, relative, extname, basename } from 'node:path';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', '.next', '.nuxt', '.svelte-kit', '.output', '.vercel', '.turbo', '.cache', 'coverage', 'vendor', '.terraform', '__pycache__', '.venv', 'venv', 'target']);
 const SECRET = [/^\.env/i, /\.(pem|key|p12|pfx|jks|keystore|crt|cer)$/i, /^id_(rsa|dsa|ecdsa|ed25519)/i, /credentials/i, /secret/i, /service[-_]?account.*\.json$/i, /\.(sqlite|sqlite3|db)$/i, /^\.npmrc$/i, /^\.netrc$/i, /\.tfstate(\.backup)?$/i, /\.tfvars$/i];
-export const ANALYSED = { js: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx'], terraform: ['.tf'], json: ['.json'], yaml: ['.yaml', '.yml'], sql: ['.sql'], firebase: ['.rules'], python: ['.py'] };
+export const ANALYSED = { js: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx'], terraform: ['.tf'], json: ['.json'], yaml: ['.yaml', '.yml'], sql: ['.sql'], firebase: ['.rules'], python: ['.py'], prisma: ['.prisma'] };
 const NOT_ANALYSED = { '.rb': 'Ruby', '.go': 'Go', '.php': 'PHP', '.java': 'Java', '.kt': 'Kotlin', '.cs': 'C#', '.rs': 'Rust', '.ex': 'Elixir', '.exs': 'Elixir', '.swift': 'Swift', '.dart': 'Dart', '.scala': 'Scala' };
 const MAX = 1024 * 1024;
 // Code nobody in the project wrote: a generated file says so near its top, and a bundled or minified
@@ -33,13 +33,15 @@ export function kindOf(name) {
   return null;
 }
 
-export function walk(root) {
+// tick(count) is called at every entry, with the files kept so far, so that scan can tell a long read.
+export function walk(root, tick = () => {}) {
   const files = [];
   const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: [], notAnalysed: {} };
   const visit = (dir) => {
     let names;
     try { names = readdirSync(dir); } catch { return; }
     for (const name of names.sort()) {
+      tick(files.length);
       const abs = join(dir, name);
       let st;
       try { st = lstatSync(abs); } catch { continue; }

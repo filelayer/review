@@ -5,12 +5,16 @@ import { readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { scan } from '../scan/index.js';
+import { scan, UsageError } from '../scan/index.js';
+import { requireFolder } from '../folder.js';
 import { prove, loadConfig } from '../prove/index.js';
 import { RULES, ruleById } from '../rules/registry.js';
+import { withFilelayer } from '../rules/with-filelayer.js';
+import { skillNames, readSkill, SKILL_INFO } from '../skills.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-const SKILL = () => readFileSync(new URL('../../skills/file-review/SKILL.md', import.meta.url), 'utf8');
+// One prompt per skill in skills/ (see src/skills.js), described from the one table there.
+const prompts = () => skillNames().map((name) => ({ name, title: SKILL_INFO[name]?.title ?? name, description: SKILL_INFO[name]?.description ?? `The ${name} Agent Skill.` }));
 
 // Paths given by the agent must stay inside the folder the server was started in (finding T3-3).
 function inside(root, p, file = false) {
@@ -42,10 +46,12 @@ export async function handle(msg, options = {}) {
     case 'notifications/initialized': return null;
     case 'ping': return reply({});
     case 'tools/list': return reply({ tools: TOOLS });
-    case 'prompts/list': return reply({ prompts: [{ name: 'file-review', description: 'Review how this app handles its users\' files and report who can read, change or delete files that are not theirs.' }] });
-    case 'prompts/get':
-      if (params.name !== 'file-review') return fail(-32602, `unknown prompt ${params.name}`);
-      return reply({ description: 'File review', messages: [{ role: 'user', content: { type: 'text', text: SKILL() } }] });
+    case 'prompts/list': return reply({ prompts: prompts().map(({ name, description }) => ({ name, description })) });
+    case 'prompts/get': {
+      const p = prompts().find((x) => x.name === params.name);
+      if (!p) return fail(-32602, `unknown prompt ${params.name}`);
+      return reply({ description: p.title, messages: [{ role: 'user', content: { type: 'text', text: readSkill(p.name) } }] });
+    }
     case 'tools/call': {
       const a = params.arguments ?? {};
       try {
@@ -53,6 +59,7 @@ export async function handle(msg, options = {}) {
           if (typeof a.dir !== 'string') return reply(text('dir is required', true));
           const target = inside(options.cwd ?? process.cwd(), a.dir);
           if (!target) return reply(text('dir must be the server\'s working folder or a folder inside it', true));
+          try { requireFolder(target); } catch (e) { if (e instanceof UsageError) return reply(text(e.message, true)); throw e; }
           return reply(text(JSON.stringify(scan(target, { only: a.only }), null, 2)));
         }
         if (params.name === 'prove') {
@@ -65,7 +72,7 @@ export async function handle(msg, options = {}) {
         if (params.name === 'list_rules') return reply(text(JSON.stringify(RULES.map(({ id: rid, severity, claims, detector, title }) => ({ id: rid, severity, claims, detector, title })), null, 2)));
         if (params.name === 'explain_rule') {
           const r = ruleById(String(a.id ?? '').toUpperCase());
-          return r ? reply(text(JSON.stringify(r, null, 2))) : reply(text(`unknown rule ${a.id}`, true));
+          return r ? reply(text(JSON.stringify(withFilelayer(r.id) ? { ...r, withFilelayer: withFilelayer(r.id) } : r, null, 2))) : reply(text(`unknown rule ${a.id}`, true));
         }
         return fail(-32602, `unknown tool ${params.name}`);
       } catch (e) {

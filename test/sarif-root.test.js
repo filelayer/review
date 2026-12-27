@@ -26,10 +26,10 @@ const script = action.split('run: |')[1].split('\n    - ')[0].split('\n').map((l
 let n = 0;
 // Runs the Action's own first step, from the workspace, as GitHub does. It only ever reads folders this
 // file made, and the timeout ends it if the check of the workspace is lost.
-function act(path, { category = '', ws = join(tmp, 'ws'), runnerTemp } = {}) {
+function act(path, { category = '', ws = join(tmp, 'ws'), runnerTemp, upload = 'false', summary } = {}) {
   const t = runnerTemp ?? join(tmp, `run${n++}`); mkdirSync(t, { recursive: true });
   const out = join(t, `out${n++}`); writeFileSync(out, '');
-  const r = spawnSync('bash', ['-c', script], { cwd: ws, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GITHUB_ACTION_PATH: root, GITHUB_WORKSPACE: ws, RUNNER_TEMP: t, GITHUB_STEP_SUMMARY: join(t, 'summary.md'), GITHUB_OUTPUT: out, REVIEW_PATH: path, REVIEW_FAIL_ON: 'none', REVIEW_CATEGORY: category } });
+  const r = spawnSync('bash', ['-c', script], { cwd: ws, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GITHUB_ACTION_PATH: root, GITHUB_WORKSPACE: ws, RUNNER_TEMP: t, GITHUB_STEP_SUMMARY: join(t, 'summary.md'), GITHUB_OUTPUT: out, REVIEW_PATH: path, REVIEW_FAIL_ON: 'none', REVIEW_CATEGORY: category, REVIEW_UPLOAD: upload, ...(summary === undefined ? {} : { REVIEW_SUMMARY: summary }) } });
   const file = /^sarif=(.*)$/m.exec(readFileSync(out, 'utf8'))?.[1];
   const run = file && JSON.parse(readFileSync(file, 'utf8')).runs[0];
   return { status: r.status, err: r.stderr, log: r.stdout, file, id: run?.automationDetails?.id, files: run?.results.map((x) => x.locations[0].physicalLocation.artifactLocation.uri) };
@@ -92,4 +92,60 @@ test('scan by hand: SARIF without --sarif-root is as before, and the options ref
   await assert.rejects(run('scan', web, '--sarif-root', tmp), /only for --format sarif/);
   await assert.rejects(run('scan', web, '--format', 'sarif', '--sarif-category', 'x'), /needs --sarif-root/);
   await assert.rejects(run('scan', web, '--format', 'sarif', '--sarif-root', join(tmp, 'nope')), /no such folder/);
+});
+
+test('SARIF writes file names as URIs: brackets, spaces, percent signs and colons are encoded', async () => {
+  const { uriPath } = await import('../src/format.js');
+  assert.equal(uriPath('apps/web/app/[id]/route.js'), 'apps/web/app/%5Bid%5D/route.js');
+  assert.equal(uriPath('my app/100%/a#b?.js'), 'my%20app/100%25/a%23b%3F.js');
+  assert.equal(uriPath('c:/x.js'), 'c%3A/x.js');
+  assert.equal(uriPath('@scope/a+b=$1,(x)!.js'), '@scope/a+b=$1,(x)!.js');
+  assert.equal(uriPath('caf\u00e9.js'), 'caf%C3%A9.js');
+  for (const p of ['app/[id]/route.js', 'my app/100%/a#b?.js', 'caf\u00e9/x.js']) assert.equal(decodeURIComponent(uriPath(p)), p);
+  put('ws', 'apps', 'shop', 'app', '[id]', 'route.js');
+  const r = act('apps/shop');
+  assert.equal(r.status, 0, r.err);
+  assert.deepEqual(r.files, ['apps/shop/app/%5Bid%5D/route.js']);
+  assert.equal(r.id, 'filelayer-review/apps/shop/');
+});
+
+test('two uses in one job whose categories GitHub reads as one stop at the second, before the upload', () => {
+  put('ws', 'apps-web', 'route.js'); put('ws', 'Apps', 'Web', 'route.js');
+  const job = (name) => { const t = join(tmp, name); mkdirSync(t, { recursive: true }); return t; };
+  let t = job('clash1');
+  assert.equal(act('apps/web', { upload: 'true', runnerTemp: t }).status, 0);
+  for (const p of ['apps-web', 'Apps/Web', 'apps/web']) {
+    const r = act(p, { upload: 'true', runnerTemp: t });
+    assert.equal(r.status, 2, p); assert.equal(r.file, undefined, p);
+    assert.match(r.log, new RegExp(`path ${p} goes to category filelayer-review/${p}/, which GitHub reads as the same as filelayer-review/apps/web/, the category of path apps/web earlier`), p);
+  }
+  // Its own category, a separate job or no upload: each goes through.
+  assert.equal(act('apps-web', { upload: 'true', runnerTemp: t, category: 'web-dash' }).status, 0);
+  assert.equal(act('apps-web', { upload: 'false', runnerTemp: t }).status, 0);
+  assert.equal(act('apps-web', { upload: 'true', runnerTemp: job('clash2') }).status, 0);
+  assert.equal(act('apps/api', { upload: 'true', runnerTemp: t }).status, 0);
+  assert.equal(act('.', { upload: 'true', runnerTemp: t }).status, 0);
+  assert.equal(act('./', { upload: 'true', runnerTemp: t }).status, 2);
+});
+
+test('job-summary: false leaves the findings out of the job summary, and the report is the same', () => {
+  const summaryOf = (t) => { const f = join(t, 'summary.md'); return existsSync(f) ? readFileSync(f, 'utf8') : ''; };
+  const runs = {};
+  for (const [name, summary] of [['unset', undefined], ['true', 'true'], ['false', 'false']]) {
+    const t = join(tmp, `summary-${name}`); mkdirSync(t, { recursive: true });
+    const r = act('apps/web', { runnerTemp: t, summary });
+    assert.equal(r.status, 0, r.err);
+    runs[name] = { ...r, summary: summaryOf(t), sarif: readFileSync(r.file, 'utf8') };
+  }
+  assert.match(runs.unset.summary, /## File security review[\s\S]*FR-B01/);
+  assert.equal(runs.true.summary, runs.unset.summary);
+  assert.equal(runs.false.summary, '');
+  assert.equal(runs.false.sarif, runs.unset.sarif);
+  assert.match(action, /job-summary:[\s\S]*default: 'true'/);
+  // The last step says where the findings are, run as GitHub runs it.
+  const last = action.split('run: |').pop().split('\n').map((l) => l.replace(/^ {8}/, '')).join('\n');
+  for (const [summary, upload, where] of [['true', 'true', 'see the job summary'], ['false', 'true', 'see code scanning'], ['false', 'false', 'the SARIF report is the sarif output of this action']]) {
+    const r = spawnSync('bash', ['-c', last], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, CODE: '1', REVIEW_SUMMARY: summary, REVIEW_UPLOAD: upload } });
+    assert.equal(r.status, 1); assert.equal(r.stdout, `File security review: findings at or above the fail-on level (${where}).\n`);
+  }
 });

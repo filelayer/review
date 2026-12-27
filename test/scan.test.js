@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { listFixtures, scanOne, FIXTURES } from './fixtures.js';
 import { DETECTORS } from '../src/scan/detectors.js';
+import { UsageError } from '../src/scan/index.js';
 import { RULES } from '../src/rules/registry.js';
 import { scan } from '../src/scan/index.js';
 import { main } from '../src/cli.js';
@@ -270,4 +271,69 @@ test('Python FR-T01 is judged per call: an attachment in one view does not hide 
     const r = scan(dir, { ignores: [] });
     assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-T01').map((f) => `${f.file}:${f.line}`).sort(), ['dj.py:5', 'dj.py:7', 'st.py:5']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a long read says on stderr which folder it is reading, and the report is the same', async () => {
+  const dir = join(FIXTURES, 'FR-B03');
+  const run = async (extra, args = [dir, '--format', 'json', '--fail-on', 'none']) => {
+    const o = { out: '', err: '' };
+    const code = await main(['scan', ...args], { out: { write: (s) => { o.out += s; } }, err: { write: (s) => { o.err += s; } }, ...extra });
+    return Object.defineProperty(o, 'code', { value: code, enumerable: true });
+  };
+  const quick = await run({});
+  assert.equal(quick.err, ''); assert.equal(quick.code, 0); assert.ok(JSON.parse(quick.out).findings.length > 0);
+  const slow = await run({ slowAfterMs: 0, env: {} }); // not the runner's own: CI has GITHUB_ACTIONS set
+  assert.match(slow.err, new RegExp(`^Still reading ${dir} after \\d+ s, \\d+ files so far: a large folder takes a while\\. Ctrl-C stops it`));
+  assert.equal(slow.err.split('\n').length, 2, 'said once');
+  assert.equal(slow.out, quick.out); assert.equal(slow.code, quick.code);
+  const say = async (files) => { let e = ''; (await import('../src/cli.js')).sayingSlow('.', { err: { write: (s) => { e += s; } }, env: {} })(12, files); return e; };
+  assert.match(await say(1), / after 12 s, 1 file so far: /); assert.match(await say(0), / 0 files so far: /); assert.match(await say(2), / 2 files so far: /);
+  // In a GitHub job there is no Ctrl-C to press.
+  const job = await run({ slowAfterMs: 0, env: { GITHUB_ACTIONS: 'true' } });
+  assert.match(job.err, /a large folder takes a while\. A smaller folder makes it shorter\.\n$/); assert.doesNotMatch(job.err, /Ctrl-C/);
+  assert.equal(job.out, quick.out);
+  // A read that ends first says nothing, then or later: the timer goes with it, and the process is not kept.
+  const early = await run({ slowAfterMs: 400 });
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(early.err, '');
+  // An error inside the read is still a usage error, with its own message.
+  const bad = join(mkdtempSync(join(tmpdir(), 'review-slow-')), 'bad.json'); writeFileSync(bad, '{ nope');
+  await assert.rejects(run({}, [dir, '--config', bad]), (e) => e instanceof UsageError && /not valid JSON/.test(e.message));
+});
+
+// 06 on PR 2, O2: the owner word starts the name, so a column that only ends in one is not an owner.
+test('FR-O01 owner names: the owner word starts the name', async () => {
+  const { ownerName } = await import('../src/scan/ownership.js');
+  for (const n of ['owner_id', 'ownerId', 'workspace_id', 'uploaded_by', 'created_by', 'tenantId', 'orgId', 'userId', 'teamId', 'accountId', 'projectId', 'created_by_user_id', 'uploader_id', 'workspace', 'User', 'TeamMember']) assert.ok(ownerName(n), n);
+  for (const n of ['storageAccount', 'storage_account', 'namespace', 'bucket_namespace', 'subgroup', 'coauthor_note', 'size']) assert.ok(!ownerName(n), n);
+});
+
+// 06 on PR 2, O3: migrations replayed in path order; a later DROP COLUMN counts; schemas stay apart.
+test('FR-O01 across migrations: path order, a later drop of the owner column, schemas kept apart', () => {
+  const create = 'create table files (\n  id uuid primary key,\n  storage_key text not null\n);\n';
+  const owned = (s = '') => `create table ${s}files (\n  id uuid primary key,\n  storage_key text not null,\n  owner_id uuid not null\n);\n`;
+  const run = (tree, ignores = []) => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-o3-'));
+    try {
+      for (const [rel, text] of Object.entries(tree)) { mkdirSync(join(dir, rel, '..'), { recursive: true }); writeFileSync(join(dir, rel), text); }
+      const r = scan(dir, { ignores, only: ['FR-O01'] });
+      return { got: r.findings.map((f) => `${f.file}:${f.line}`), suppressed: r.suppressed.length };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const add = 'alter table files add column owner_id uuid not null;\n'; const drop = '\nalter table files drop column if exists owner_id;\n';
+  for (const [want, name, tree] of [
+    [[], 'added later', { 'm/001.sql': create, 'm/002.sql': add }],
+    [['m/001.sql:1'], 'added, then dropped', { 'm/001.sql': create, 'm/002.sql': add, 'm/003.sql': drop }],
+    [[], 'dropped, then added: path order, not the order found', { 'm/003.sql': add, 'm/002.sql': drop, 'm/001.sql': create }],
+    [['m/002.sql:2'], 'created with it, then dropped', { 'm/001.sql': owned(), 'm/002.sql': drop }],
+    [['m/002.sql:1'], 'created with it, then renamed away', { 'm/001.sql': owned(), 'm/002.sql': 'alter table files rename column owner_id to legacy;\n' }],
+    [[], 'renamed to another owner name', { 'm/001.sql': owned(), 'm/002.sql': 'alter table files rename column owner_id to workspace_id;\n' }],
+    [[], 'one of two dropped', { 'm/001.sql': owned().replace('owner_id uuid not null', 'owner_id uuid not null,\n  workspace_id uuid'), 'm/002.sql': drop }],
+    [['a.sql:1'], 'another schema\'s table is another table', { 'a.sql': create.replace('files', 'app.files'), 'b.sql': add.replace('files', 'other.files') }],
+    [[], 'public.files is files', { 'a.sql': create.replace('files', 'public.files'), 'b.sql': add }],
+    [['b.sql:2'], 'app.files dropped, other.files keeps its own', { 'a.sql': owned('app.') + owned('other.'), 'b.sql': drop.replace('files', 'app.files') }],
+    [[], 'a down migration is not replayed', { 'm/001_files.up.sql': owned(), 'm/002_more.down.sql': drop, 'm/002_more.up.sql': 'select 1;\n' }],
+    [[], 'not a table of files', { 'a.sql': 'alter table users add column team_id uuid;\nalter table users drop column team_id;\n' }],
+  ]) assert.deepEqual(run(tree).got, want, name);
+  assert.deepEqual(run({ 'm/001.sql': owned(), 'm/002.sql': drop }, [{ rule: 'FR-O01', path: 'm/002.sql', reason: 'the owner moved to a join table' }]), { got: [], suppressed: 1 });
 });

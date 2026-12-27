@@ -1,0 +1,6 @@
+{
+  "CORSRules": [
+    { "AllowedOrigins": ["*"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"] },
+    { "AllowedOrigins": ["*"], "AllowedMethods": ["GET", "HEAD"], "AllowedHeaders": ["*"], "ExposeHeaders": ["x-amz-meta-owner"] }
+  ]
+}

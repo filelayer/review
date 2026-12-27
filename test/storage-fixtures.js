@@ -146,7 +146,7 @@ export const STORAGE_FIXTURES = [
   {
     name: 'r03-cors-any-origin-preflight',
     opts: R2,
-    overrides: { 'OPTIONS object anon': { status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'PUT' } } },
+    overrides: { 'OPTIONS object anon': { status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, PUT' } } },
     fires: ['FLA-R03'],
     notFires: [],
   },

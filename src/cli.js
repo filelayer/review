@@ -7,6 +7,7 @@ import { renderRules, renderText } from './report.js';
 import { renderJson, renderSarif, renderMarkdown } from './format.js';
 import { scan, UsageError } from './scan/index.js';
 import { categoryId, pathInRepository } from './sarif-root.js';
+import { requireFolder } from './folder.js';
 import { prove, loadConfig } from './prove/index.js';
 import { serve } from './mcp/server.js';
 import { analyzeUrls } from './url/analyze.js';
@@ -14,6 +15,7 @@ import { storage } from './storage/index.js';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ruleById } from './rules/registry.js';
+import { skillNames, readSkill, SKILL_INFO } from './skills.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const HELP = `${pkg.name} ${pkg.version}
@@ -57,6 +59,8 @@ Usage:
       REVIEW_CLOUDFLARE_API_TOKEN. No other variable is read.
   filelayer-review skill print       write the file-review Agent Skill to standard output
   filelayer-review skill install     add it as .claude/skills/file-review/SKILL.md
+  filelayer-review skill print user-files    the user-files skill: how to build file features
+  filelayer-review skill install user-files  add it as .claude/skills/user-files/SKILL.md
       --dir <folder>                      install somewhere else; --force replaces an existing file
   filelayer-review mcp               run as an MCP server over stdio
   filelayer-review rules             list every rule
@@ -147,11 +151,15 @@ async function runUrl(args, io) {
 }
 
 function runSkill(args, io) {
-  const skill = readFileSync(new URL('../skills/file-review/SKILL.md', import.meta.url), 'utf8');
-  const [sub, ...rest] = args;
-  if (sub === 'print') { io.out.write(skill); return 0; }
+  const SKILL_NAMES = skillNames();
+  const [sub, ...more] = args;
+  const name = SKILL_NAMES.includes(more[0]) ? more[0] : 'file-review';
+  const rest = more[0] === name ? more.slice(1) : more;
+  if (more[0] && !more[0].startsWith('-') && !SKILL_NAMES.includes(more[0])) throw new UsageError(`unknown skill ${more[0]}: ${SKILL_NAMES.join(' or ')}`);
+  const skill = readSkill(name);
+  if (sub === 'print') { if (rest.length) throw new UsageError(`unknown option ${rest[0]}`); io.out.write(skill); return 0; }
   if (sub !== 'install') throw new UsageError('skill needs print or install');
-  let dir = '.claude/skills/file-review'; let force = false;
+  let dir = `.claude/skills/${name}`; let force = false;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--dir') { dir = rest[++i]; if (!dir) throw new UsageError('--dir needs a folder'); }
     else if (rest[i] === '--force') force = true;
@@ -161,7 +169,7 @@ function runSkill(args, io) {
   if (existsSync(target) && !force) throw new UsageError(`${target} already exists; use --force to replace it`);
   mkdirSync(resolve(dir), { recursive: true });
   writeFileSync(target, skill);
-  io.out.write(`wrote ${target}\nAsk your coding agent to "review file security" or "run the file-review skill".\n`);
+  io.out.write(`wrote ${target}\n${SKILL_INFO[name]?.ask ?? `Ask your coding agent to use the ${name} skill.`}\n`);
   return 0;
 }
 
@@ -175,7 +183,15 @@ async function runProve(args, io) {
   return 0;
 }
 
-function runScan(args, io) {
+// A read that takes long, such as the home folder given by mistake, gave no sign of life until it ended.
+// So after slowAfterMs scan calls back, and the CLI says on stderr which folder it is reading, once, and
+// goes on: stopping would be a silent cut.
+export const sayingSlow = (dir, io) => (seconds, files) => {
+  const stop = (io.env ?? process.env).GITHUB_ACTIONS === 'true' ? 'A smaller folder makes it shorter.' : 'Ctrl-C stops it; a smaller folder makes it shorter.'; // no Ctrl-C in a GitHub job
+  io.err.write(`Still reading ${resolve(dir)} after ${seconds} s, ${files} ${files === 1 ? 'file' : 'files'} so far: a large folder takes a while. ${stop}\n`);
+};
+
+async function runScan(args, io) {
   const opt = { format: 'text', failOn: 'high', strict: false, dir: '.' };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -197,7 +213,8 @@ function runScan(args, io) {
   if (opt.sarifCategory !== undefined && opt.sarifRoot === undefined) throw new UsageError('--sarif-category needs --sarif-root');
   let place;
   if (opt.sarifRoot !== undefined) { const prefix = pathInRepository(opt.dir, opt.sarifRoot); place = { prefix, id: categoryId(opt.sarifCategory, prefix) }; }
-  const report = scan(opt.dir, { only: opt.only, config: opt.config });
+  requireFolder(opt.dir);
+  const report = scan(opt.dir, { only: opt.only, config: opt.config, onSlow: sayingSlow(opt.dir, io), ...(io.slowAfterMs === undefined ? {} : { slowAfterMs: io.slowAfterMs }) });
   const render = { text: renderText, json: renderJson, sarif: renderSarif, markdown: renderMarkdown }[opt.format];
   io.out.write(render(report, place));
   if (opt.failOn !== 'none' && report.findings.some((f) => RANK[f.severity] <= RANK[opt.failOn])) return 1;

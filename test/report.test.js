@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { newReport, addFinding, renderText, MAKER, DISCLAIMER } from '../src/report.js';
 import { RULES } from '../src/rules/registry.js';
@@ -6,7 +7,7 @@ import { RULES } from '../src/rules/registry.js';
 test('every rule has the fields the forms rely on, and ids are unique', () => {
   const ids = new Set();
   for (const r of RULES) {
-    assert.match(r.id, /^FR-[ABULCTP]\d{2}$/);
+    assert.match(r.id, /^FR-[ABOULCTP]\d{2}$/);
     assert.ok(!ids.has(r.id), `duplicate ${r.id}`); ids.add(r.id);
     for (const k of ['title', 'why', 'falsePositives', 'fix']) assert.ok(r[k] && r[k].length > 10, `${r.id}.${k}`);
     assert.ok(['high', 'medium', 'low'].includes(r.severity));
@@ -38,4 +39,19 @@ test('text output says who makes it, separates confirmed from suspected, and end
   assert.ok(text.includes('infra/main.tf:12'));
   assert.ok(text.includes('depends on:'));
   assert.ok(text.trimEnd().endsWith(DISCLAIMER));
+});
+
+// 08, 27 December 2026: the FR-O rules' pages said "Category: undefined" when ownership had no name.
+test('every category a rule uses has a name in CATEGORIES', async () => {
+  const { CATEGORIES } = await import('../src/rules/registry.js');
+  for (const r of RULES) assert.equal(typeof CATEGORIES[r.category], 'string', `${r.id}: category ${r.category} has no name`);
+  for (const f of readdirSync(new URL('../rules/', import.meta.url))) assert.doesNotMatch(readFileSync(new URL(`../rules/${f}`, import.meta.url), 'utf8'), /undefined/, f);
+});
+
+// 08, 27 December 2026: one criterion for random ids across review, the one crypto.randomUUID meets.
+test('every text that asks for random bits asks for the same number, 122', () => {
+  const texts = [JSON.stringify(RULES), readFileSync(new URL('../tools/templates/user-files.SKILL.template.md', import.meta.url), 'utf8'), readFileSync(new URL('../tools/templates/file-review.SKILL.template.md', import.meta.url), 'utf8')];
+  const said = texts.flatMap((t) => [...t.matchAll(/(\d+)\s+(?:random\s+)?bits/g)].map((m) => m[1]));
+  assert.ok(said.length >= 3);
+  assert.deepEqual([...new Set(said)], ['122']);
 });

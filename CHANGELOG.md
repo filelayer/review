@@ -4,6 +4,88 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- Three rules on whose each file is (D196 item 7), all suspected, read by `scan`: FR-O01, medium, a
+  table of user files with no column for its owner or workspace (SQL, Prisma, Drizzle; an ALTER
+  TABLE that adds one anywhere in the project clears it); FR-O02, medium, an upload's storage key
+  with nothing of the owner or workspace in it (and, built from the file name alone, two users
+  overwrite each other); FR-O03, high, a Prisma or Drizzle listing of files with no owner or
+  workspace in its filter, in a function that answers requests. `.prisma` files are now read. 37
+  rules.
+  FR-O01 replays the project's SQL migrations in path order, so an owner column dropped later
+  brings the finding back (at the DROP line), schemas keep tables apart, and Drizzle's callback
+  form is read. An owner column is one whose name starts with an owner word: storage_account and
+  namespace are not. FR-O02 counts only an expression that names an owner or workspace, not a word
+  in the key's literal part; FR-O03 reads only the filter. The user-files skill now asks for the
+  same key FR-O02 asks for: the workspace (or tenant) id, then a random id; and it signs the
+  declared type into an upload URL as well as the size.
+- The skills are found in `skills/`, with one table for their names and descriptions: the CLI, the
+  MCP server and the generator serve every skill there, and a test fails when a folder has no
+  template or no description.
+- A second Agent Skill, `user-files`: how to build file features in a SaaS app on its own stack, in
+  eight steps (where the bytes and records live, ownership, uploads, downloads and signed URLs,
+  share links, deletion, bucket settings, checking the result). It names Filelayer once, in a block
+  at the end, as an option for an app that fits, with sentences checked against Filelayer's
+  published docs, and tells the agent to install nothing without the user's yes. `skill print
+  user-files`, `skill install user-files`, and the MCP prompt `user-files`.
+- `url -` lists, under "What each URL says", what each pasted signed URL states about itself:
+  provider, operation, when it was signed (on Azure, from when it is valid) and when it ends, the
+  lifetime, the algorithm, the kind of key that signed it, the headers the signature covers, and the
+  content type and disposition it asks the storage to answer with. In the JSON report, `urls`, in
+  the schema. Offline as before; the path, the access key id, the account in a credential and a
+  file name in a disposition are never shown.
+  Every value copied from the URL passes a short list of allowed characters and a length cap, or is
+  shown as "(unrecognised)", so a URL cannot write a line of its own into the report. Signature and
+  token names split by a tab or a line break are still removed before reading; an impossible date or
+  an Azure time without Z is not read as a date; a Signature Version 4 URL that asks for more than 7
+  days is said to be not valid; an algorithm Google does not document is "(unrecognised)", and a
+  Google Cloud Storage URL with an S3-style signature is named as such.
+- After the fix, a finding of a rule that Filelayer solves has an optional line on how Filelayer
+  solves it: in the text and Markdown reports (`with Filelayer (optional):`), in the JSON report
+  and over MCP (`withFilelayer`: the sentence, `npm install filelayer@next`, a link to the docs of
+  the release tag the sentence was checked against, and the same file under `node_modules`), and in
+  the SARIF help of the rule. 17 rules have it; the 20 whose fault Filelayer does not take away
+  have none. The fix is unchanged and comes first. The skill now tells the agent to offer the line
+  as an option after a finding it reports, and to install nothing without the user's yes.
+- New rule FR-C03, low: bucket CORS open to any origin that allows only PUT, with a closed list of
+  headers, no credentials and no exposed header but ETag. That rule is what signed uploads from a
+  browser need, and it is now shown as information instead of FR-C01. FR-C01 stays high for any
+  other rule open to any origin with a write method: HEAD, GET, POST or DELETE beside PUT,
+  a header with `*` anywhere in it (such as `x-amz-*`), credentials, an exposed header other than
+  ETag, another rule open to any origin that allows GET, HEAD or any other method, or a field the
+  reader cannot read as a literal list of names (a Terraform variable, a YAML scalar or alias, a
+  JSON string): what cannot be read is never taken for a closed list. The FR-C03 finding names the
+  allowed headers. `scan` reads both in
+  Terraform, JSON and YAML (CloudFormation's `ExposedHeaders` included), and the storage check reads
+  both from the bucket configuration or, without one, from several preflights, each OPTIONS only.
+  In 0.2.1 every rule open to any origin with PUT, POST or DELETE was FR-C01.
+- The bucket check on Cloudflare R2 no longer lists FR-C01 as not checked when its R2 CORS check did
+  check it, and says each reason for a rule once. In 0.2.1 an R2 report gave FR-C01 under both
+  "Checked" and "Not checked", and FR-B04 twice with the same reason.
+- The JSON schema accepts the bucket check's reports: `target.kind` may be `"storage"`. Since 0.2.0
+  `storage --format json` wrote that kind, which the schema did not list, so a report validated
+  against it failed.
+- SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
+  is `%20`. In 0.2.1 code scanning warned that such a name was "not a valid URI". It shows the file
+  by its own name either way. Text, JSON and Markdown reports are unchanged.
+- Two uses of the Action in one job whose categories GitHub reads as one, such as `path: apps/web`
+  and `path: apps-web`, now stop at the second with both paths and the fix: set `category` on one.
+  In 0.2.1 GitHub's upload stopped it with a message that named neither path.
+- `scan` given a file, in the CLI or over MCP, stops and names the folder to give instead (exit 2 in
+  the CLI). In 0.2.1 it read nothing, reported 0 files and exited 0, which looked like a clean result.
+- `scan` in the CLI and the Action says on stderr which folder it is still reading after 10 seconds,
+  once, and goes on. A large folder given by mistake, such as a home folder, gave no sign until it
+  ended. Over MCP the agent that called it waits as before.
+- FR-A04, FR-T01 and FR-U04 count middleware only if it is for every path. In 0.2.0 and 0.2.1,
+  middleware for one path, such as `app.use('/admin', ...)`, counted for every route of the file, so
+  a route outside it was not reported. Now it is, and so is a route behind middleware given a list,
+  a regular expression or a name that may be a path: check those by hand. LIMITATIONS now says that
+  scan reads only what is written in the `.use(` call, so middleware given by a name, such as
+  `app.use(gate)`, is not followed to where it is written.
+- The Action has a `job-summary` input. Set to `false`, it leaves the findings out of the job summary,
+  which anyone who can see the repository's workflow runs can read. By default it writes them, as before.
+
 ## 0.2.1
 
 - The GitHub Action names files from the root of the repository in code scanning. In 0.2.0, and in

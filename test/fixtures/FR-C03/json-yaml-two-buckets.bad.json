@@ -1,0 +1,4 @@
+{
+  "uploads": { "CORSRules": [ { "AllowedOrigins": ["*"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"] } ] },
+  "assets": { "CORSRules": [ { "AllowedOrigins": ["*"], "AllowedMethods": ["GET"] } ] }
+}

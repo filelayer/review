@@ -15,4 +15,4 @@ The value is not used as an access secret anywhere.
 
 ## How to fix it
 
-Generate tokens with a cryptographic source (crypto.randomBytes, crypto.randomUUID) and at least 128 bits.
+Generate tokens with a cryptographic source (crypto.randomBytes, crypto.randomUUID) and at least 122 random bits, as crypto.randomUUID gives.
