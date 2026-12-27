@@ -57,7 +57,7 @@ export function addFinding(report, f) {
     evidence: f.evidence ?? null,
     dependsOn: status === 'suspected' ? (f.dependsOn ?? rule.falsePositives) : null,
     fix: f.fix ?? rule.fix,
-    // D194/D195: only for rules Filelayer solves or plans to, and always after the fix above.
+    // D194/D195: only for rules Filelayer solves or plans work on, and always after the fix above.
     ...suggestionFor(rule.id),
   });
 }

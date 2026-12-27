@@ -1,41 +1,35 @@
-// D195 (27 December 2026): for a rule that Filelayer is going to solve and does not solve yet,
-// the report says so after the fix, as "coming soon", until the release that solves it is on npm's
-// next dist-tag. Then the rule moves from here to with-filelayer.js, in one commit.
+// D195 (27 December 2026): for a rule on which Filelayer's published ROADMAP.md plans work in a
+// named release, the report says so after the fix, as "coming soon", quoting the plan, until that
+// release is on npm's next dist-tag. Then the rule moves from here to with-filelayer.js, in one
+// commit, if the release does what the rule asks; the line says what the roadmap plans and never
+// that the release solves the rule (FR-U04's plan checks the first bytes of PNG, JPEG, PDF and ZIP
+// and nothing about HTML or SVG).
 //
-// A rule is here only when Filelayer's published ROADMAP.md has an entry for it. Each entry cites
-// that entry: the anchor of its heading, the line and the exact words, which must contain the
-// planned version. ROADMAP_REF is a release tag or a commit of main that holds the file, never a
-// branch name, so the link shows the words that were checked. tools/check-with-filelayer-cites.mjs
-// downloads the file at ROADMAP_REF and checks the anchor, the line and the version;
-// tools/check-neutral-fixes.mjs checks the shape and that no rule is here and in
-// with-filelayer.js at once. The text says "planned for <version>" and promises nothing the
-// entry does not say.
+// A rule is here only when ROADMAP.md has an entry for it that plans a change in Filelayer. Each
+// entry cites that entry: the anchor (its <a id> or heading), the line and the exact words, which
+// must state the planned version. ROADMAP_REF is a release tag or a commit of main that holds the
+// file, never a branch name, so the link shows the words that were checked.
+//   - tools/check-coming-soon-roadmap.mjs (offline, a step of verify) checks each entry against the
+//     copy of ROADMAP.md at ROADMAP_REF in tools/data/: the anchor, the words on the line, the line
+//     inside its own entry, and the planned version equal to the entry's one version, as a whole
+//     token (1.0.0-alpha.1 is not 1.0.0-alpha.10).
+//   - tools/check-with-filelayer-cites.mjs (network, by hand) checks that the copy is byte for byte
+//     ROADMAP.md at ROADMAP_REF, and runs the same comparison on the downloaded file.
+//   - tools/check-neutral-fixes.mjs checks the shape and that no rule is here and in
+//     with-filelayer.js at once.
 //
-// FR-A04, FR-A05 and FR-P04 never come here: what they need is in the app's own code.
+// FR-A04, FR-A05 and FR-P04 never come here: what they need is in the app's own code. FR-L03,
+// FR-U06, FR-C02 and FR-P06 left on 27 December 2026 (06, P3): their entries plan only
+// documentation of what 1.0.0-alpha.5 already does (randomBytes(32), SigV4, no CORS headers), so
+// no release is planned that changes anything for them.
 
-// Empty until ROADMAP.md has the entries (02 adds them). Shape of an entry:
-//   'FR-L03': { text: 'what the entry says Filelayer will do', planned: '1.0.0-alpha.7',
-//               anchor: 'heading-anchor', cite: { line: 12, quote: 'words with 1.0.0-alpha.7' } },
+// Shape of an entry:
+//   'FR-B01': { text: 'what the entry says Filelayer will do', planned: '1.0.0-alpha.7',
+//               anchor: 'heading-anchor', cite: { line: 44, quote: 'words with 1.0.0-alpha.7' } },
 // From ROADMAP.md at ROADMAP_REF (02's mapping of entries to rules, from/done/2026-12-27T1930-02;
 // FR-B04 goes with check-public-bucket, not check-listable-bucket: a bucket declared public is one
 // anyone can read). The texts say what each entry says, in its words.
 const ENTRIES = {
-  'FR-L03': {
-    text: "Filelayer's reference will say where a share link's secret comes from: 32 bytes from Node's cryptographic random generator, of which only a SHA-256 hash is stored.",
-    planned: '1.0.0-alpha.7', anchor: 'doc-link-secret', cite: { line: 34, quote: 'By 1.0.0-alpha.7, 9 January 2027.' },
-  },
-  'FR-U06': {
-    text: "Filelayer's reference will say how its s3() storage signs: every request and every presigned URL with AWS Signature Version 4, with no Signature Version 2 path.",
-    planned: '1.0.0-alpha.7', anchor: 'doc-sigv4', cite: { line: 37, quote: 'By 1.0.0-alpha.7, 9 January 2027.' },
-  },
-  'FR-C02': {
-    text: "Filelayer's reference will say what its mounted handler does with CORS: it sends no CORS headers, so a page on another origin cannot read what it answers, and it refuses changes from other origins.",
-    planned: '1.0.0-alpha.7', anchor: 'doc-cors-reads', cite: { line: 41, quote: '1.0.0-alpha.7, 9 January 2027.' },
-  },
-  'FR-P06': {
-    text: "Filelayer's reference will say what its mounted handler does with CORS: it sends no CORS headers, so a page on another origin cannot read what it answers, and it refuses changes from other origins.",
-    planned: '1.0.0-alpha.7', anchor: 'doc-cors-reads', cite: { line: 41, quote: '1.0.0-alpha.7, 9 January 2027.' },
-  },
   'FR-B01': {
     text: 'filelayer check will warn about a bucket anyone can read, by reading a test object without credentials.',
     planned: '1.0.0-alpha.7', anchor: 'check-public-bucket', cite: { line: 44, quote: '1.0.0-alpha.7, 9 January 2027.' },

@@ -19,6 +19,11 @@
 import { WITH_FILELAYER, FILELAYER_DOCS_TAG } from '../src/rules/with-filelayer.js';
 import { COMING_SOON, ROADMAP_REF } from '../src/rules/coming-soon.js';
 import { WITH_MANAGED } from '../src/rules/with-managed.js';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { roadmapProblems, vendoredPath } from './lib/roadmap.mjs';
+
+const root = new URL('..', import.meta.url).pathname;
 
 const tagArg = process.argv.indexOf('--tag');
 const TAG = tagArg > 0 ? process.argv[tagArg + 1] : FILELAYER_DOCS_TAG;
@@ -57,20 +62,21 @@ try {
     const anchors = (await lines(e.doc[0])).filter((l) => /^#{1,6} /.test(l)).map(slug);
     if (!anchors.includes(e.doc[1])) problems.push(`${id}: #${e.doc[1]} is not a heading of ${e.doc[0]}`);
   }
-  // D195: each coming-soon entry against ROADMAP.md at ROADMAP_REF.
+  // D195: each coming-soon entry against ROADMAP.md at ROADMAP_REF. The copy in tools/data/, which
+  // the offline gate check-coming-soon-roadmap.mjs (a step of verify) reads, must be that file byte
+  // for byte; then the same comparison runs on the downloaded file.
   if (Object.keys(COMING_SOON).length) {
     const res = await fetch(`https://raw.githubusercontent.com/filelayer/filelayer/${ROADMAP_REF}/ROADMAP.md`);
     if (!res.ok) throw new Error(`ROADMAP.md at ${ROADMAP_REF}: HTTP ${res.status}`);
-    const rm = (await res.text()).split('\n');
-    // A heading's slug, or an explicit <a id="..."> (ROADMAP.md's entries use those; GitHub links #id to them).
-    const anchors = [...rm.filter((l) => /^#{1,6} /.test(l)).map(slug), ...rm.flatMap((l) => [...l.matchAll(/<a id="([^"]+)"><\/a>/g)].map((m) => m[1]))];
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const copy = join(root, vendoredPath(ROADMAP_REF));
+    if (!existsSync(copy)) problems.push(`${vendoredPath(ROADMAP_REF)} is missing; it must be ROADMAP.md at ${ROADMAP_REF}`);
+    else if (!readFileSync(copy).equals(bytes)) problems.push(`${vendoredPath(ROADMAP_REF)} is not byte for byte ROADMAP.md at ${ROADMAP_REF}`);
+    const rm = bytes.toString('utf8').split('\n');
+    for (const p of roadmapProblems(rm, COMING_SOON)) problems.push(p);
     for (const [id, e] of Object.entries(COMING_SOON)) {
       cites++;
-      const l = rm[e.cite.line - 1] ?? '';
-      if (!l.includes(e.cite.quote)) problems.push(`${id}: ROADMAP.md:${e.cite.line} does not contain "${e.cite.quote}"\n    the line is: ${l}`);
-      if (!l.includes(e.planned)) problems.push(`${id}: ROADMAP.md:${e.cite.line} does not say ${e.planned}`);
-      if (!anchors.includes(e.anchor)) problems.push(`${id}: #${e.anchor} is not a heading or an <a id> of ROADMAP.md at ${ROADMAP_REF}`);
-      if (print) console.log(`\n${id} (coming soon): ${e.text} Planned for ${e.planned}.\n  ROADMAP.md:${e.cite.line}  ${l.trim()}`);
+      if (print) console.log(`\n${id} (coming soon): ${e.text} Planned for ${e.planned}.\n  ROADMAP.md:${e.cite.line}  ${(rm[e.cite.line - 1] ?? '').trim()}`);
     }
   }
   // Filelayer Managed: the words must be on the published page.

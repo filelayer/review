@@ -20,8 +20,9 @@ Every finding has a fix the project can make with what it already has. For the 1
 Filelayer, the library made by the makers of this review, solves, a finding also has a second,
 optional line after the fix: how Filelayer solves it, the install command, and a link to the
 line of Filelayer's published docs that says so (`withFilelayer` in the JSON report). A rule
-that Filelayer's published roadmap plans to solve in a named release has a `coming soon` line
-instead, with that release and the roadmap link (`comingSoon`), until the release is out. A
+on which Filelayer's published roadmap plans work in a named release has a `coming soon` line
+instead, which quotes the plan, with that release and the roadmap link (`comingSoon`), until the
+release is out. A
 bucket rule that Filelayer Managed, the hosted service, solves for its own buckets can have a
 `with Filelayer Managed` line, with the filelayer.dev page that says so (`withManaged`); never
 beside the Filelayer line, but after a coming-soon line when the rule has both, since each is true

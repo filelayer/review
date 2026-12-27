@@ -20,6 +20,8 @@
 // not be FR-A04, FR-A05 or FR-P04 (the app's own code decides those), and cite a line of ROADMAP.md
 // whose words contain the planned version; ROADMAP_REF must be a release tag or a commit, never a
 // branch. tools/check-with-filelayer-cites.mjs checks the anchor and the words against that file.
+// The version is compared as a whole token (tools/lib/roadmap.mjs): until 27 December 2026 this
+// used includes(), and 1.0.0-alpha.1 passed against words that say 1.0.0-alpha.10.
 //
 // Extended again on 27 December 2026 for Filelayer Managed: src/rules/with-managed.js may give a
 // bucket rule a line on what Managed does for its own buckets. Each entry must name a rule that
@@ -31,6 +33,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RULES } from '../src/rules/registry.js';
+import { hasVersion } from './lib/roadmap.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 const BANNED = /filelayer|\buse (our|a) (service|product|platform)\b|\bsign up\b/i;
@@ -86,7 +89,7 @@ if (existsSync(soonFile)) {
     if (['FR-A04', 'FR-A05', 'FR-P04'].includes(id)) problems.push(`coming-soon.js: ${id} depends on the app's own code and gets no Filelayer line`);
     if (!e.text || !e.planned || !e.anchor) problems.push(`coming-soon.js: ${id} needs text, planned and anchor`);
     if (!e.cite || !Number.isInteger(e.cite.line) || !e.cite.quote) problems.push(`coming-soon.js: ${id} cites no line of ROADMAP.md`);
-    else if (e.planned && !e.cite.quote.includes(e.planned)) problems.push(`coming-soon.js: ${id} is planned for ${e.planned}, but the words it cites do not say that version`);
+    else if (e.planned && !hasVersion(e.cite.quote, e.planned)) problems.push(`coming-soon.js: ${id} is planned for ${e.planned}, but the words it cites do not say that version as a whole token`);
   }
 }
 const managedFile = join(root, 'src/rules/with-managed.js');
