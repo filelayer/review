@@ -23,9 +23,10 @@ line of Filelayer's published docs that says so (`withFilelayer` in the JSON rep
 that Filelayer's published roadmap plans to solve in a named release has a `coming soon` line
 instead, with that release and the roadmap link (`comingSoon`), until the release is out. A
 bucket rule that Filelayer Managed, the hosted service, solves for its own buckets can have a
-`with Filelayer Managed` line instead, with the filelayer.dev page that says so (`withManaged`).
-The other rules have none of these. The skill tells your coding agent to offer that line as an option and to
-install nothing without your yes.
+`with Filelayer Managed` line, with the filelayer.dev page that says so (`withManaged`); never
+beside the Filelayer line, but after a coming-soon line when the rule has both, since each is true
+for different people. The other rules have none of these. The skill tells your coding agent to
+offer these lines as an option and to install nothing without your yes.
 
 With the app running, `prove` checks it with two real sessions:
 
