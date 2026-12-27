@@ -34,6 +34,15 @@ export async function storage(opts, env = process.env) {
   // A CORS check covers both FR-C01 and FR-C03: which one a finding is depends on the rule found.
   const checked = [...new Set(legacy.checked.flatMap((c) => (FLA_TO_FR[c.rule] === 'FR-C01' ? ['FR-C01', 'FR-C03'] : [FLA_TO_FR[c.rule] ?? c.rule])))];
   report.checked.push(`bucket ${t.bucket} on ${t.host}, credentials could read: ${t.access}`, ...(checked.length ? [`rules ${checked.join(' ')}`] : []));
-  for (const n of legacy.notChecked) report.notChecked.push({ what: n.rule ? (FLA_TO_FR[n.rule] ?? n.rule) : `bucket ${t.bucket}`, reason: n.reason });
+  // A rule checked by one probe is not also "not checked" because another probe does not apply (on
+  // R2, the S3 CORS check is not part of the service while the R2 one checks FR-C01), and the same
+  // reason for the same rule is said once.
+  const seen = new Set();
+  for (const n of legacy.notChecked) {
+    const what = n.rule ? (FLA_TO_FR[n.rule] ?? n.rule) : `bucket ${t.bucket}`;
+    if (checked.includes(what) || seen.has(`${what}\n${n.reason}`)) continue;
+    seen.add(`${what}\n${n.reason}`);
+    report.notChecked.push({ what, reason: n.reason });
+  }
   return report;
 }

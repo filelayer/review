@@ -112,3 +112,13 @@ test('storage, R2 configuration from the Cloudflare API: the upload rule is FR-C
   assert.deepEqual(corsRules(await storage({ ...R2, fetch: cf(put).fetch }, env)), ['FR-C03']);
   assert.deepEqual(corsRules(await storage({ ...R2, fetch: cf({ ...put, exposeHeaders: ['ETag', 'x-amz-meta-owner'] }).fetch }, env)), ['FR-C01']);
 });
+
+test('storage on R2: a rule the R2 probe checked is not also listed as not checked, and a reason is said once per rule', async () => {
+  const r = await storage({ ...R2, fetch: fakeStorage().fetch }, ENV);
+  const rules = r.checked.find((c) => c.startsWith('rules ')).split(' ');
+  assert.ok(rules.includes('FR-C01'));
+  assert.ok(!r.notChecked.some((n) => rules.includes(n.what)), JSON.stringify(r.notChecked.map((n) => n.what)));
+  const keys = r.notChecked.map((n) => `${n.what} ${n.reason}`);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(r.notChecked.some((n) => n.what === 'FR-B06'), 'what R2 really does not check stays listed');
+});
