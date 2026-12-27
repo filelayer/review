@@ -11,6 +11,7 @@
 //   node tools/check-with-filelayer-cites.mjs            # check
 //   node tools/check-with-filelayer-cites.mjs --print    # also print each sentence with its lines
 import { WITH_FILELAYER, FILELAYER_DOCS_TAG } from '../src/rules/with-filelayer.js';
+import { COMING_SOON, ROADMAP_REF } from '../src/rules/coming-soon.js';
 
 const raw = (file) => `https://raw.githubusercontent.com/filelayer/filelayer/${FILELAYER_DOCS_TAG}/packages/a1/${file}`;
 const slug = (h) => h.replace(/^#+\s*/, '').trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-');
@@ -41,6 +42,21 @@ try {
     const anchors = (await lines(e.doc[0])).filter((l) => /^#{1,6} /.test(l)).map(slug);
     if (!anchors.includes(e.doc[1])) problems.push(`${id}: #${e.doc[1]} is not a heading of ${e.doc[0]}`);
   }
+  // D195: each coming-soon entry against ROADMAP.md at ROADMAP_REF.
+  if (Object.keys(COMING_SOON).length) {
+    const res = await fetch(`https://raw.githubusercontent.com/filelayer/filelayer/${ROADMAP_REF}/ROADMAP.md`);
+    if (!res.ok) throw new Error(`ROADMAP.md at ${ROADMAP_REF}: HTTP ${res.status}`);
+    const rm = (await res.text()).split('\n');
+    const anchors = rm.filter((l) => /^#{1,6} /.test(l)).map(slug);
+    for (const [id, e] of Object.entries(COMING_SOON)) {
+      cites++;
+      const l = rm[e.cite.line - 1] ?? '';
+      if (!l.includes(e.cite.quote)) problems.push(`${id}: ROADMAP.md:${e.cite.line} does not contain "${e.cite.quote}"\n    the line is: ${l}`);
+      if (!l.includes(e.planned)) problems.push(`${id}: ROADMAP.md:${e.cite.line} does not say ${e.planned}`);
+      if (!anchors.includes(e.anchor)) problems.push(`${id}: #${e.anchor} is not a heading of ROADMAP.md at ${ROADMAP_REF}`);
+      if (print) console.log(`\n${id} (coming soon): ${e.text} Planned for ${e.planned}.\n  ROADMAP.md:${e.cite.line}  ${l.trim()}`);
+    }
+  }
 } catch (err) {
   console.error(`check:with-filelayer-cites UNVERIFIED: ${err.message}`);
   process.exit(2);
@@ -57,7 +73,7 @@ if (problems.length) {
   console.error(`check:with-filelayer-cites FAILED (${FILELAYER_DOCS_TAG}):\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`check:with-filelayer-cites ok: ${Object.keys(WITH_FILELAYER).length} entries, ${cites} citations, all on their lines in ${FILELAYER_DOCS_TAG}`);
+console.log(`check:with-filelayer-cites ok: ${Object.keys(WITH_FILELAYER).length} entries and ${Object.keys(COMING_SOON).length} coming soon, ${cites} citations, all on their lines (${FILELAYER_DOCS_TAG}${Object.keys(COMING_SOON).length ? `; ROADMAP.md at ${ROADMAP_REF}` : ''})`);
 if (next === null) { console.log('npm next: UNVERIFIED (registry not reached)'); process.exit(2); }
 if (next !== tagVersion) { console.error(`npm next is ${next}, the citations are from ${tagVersion}: redo them against filelayer-v${next}`); process.exit(1); }
 console.log(`npm next is ${next}, the same version`);

@@ -15,6 +15,7 @@
       "items": {
         "type": "object",
         "required": ["rule", "status", "severity", "title", "fix"],
+        "not": { "required": ["withFilelayer", "comingSoon"] },
         "properties": {
           "rule": { "type": "string", "pattern": "^FR-[ABULCTP][0-9]{2}$" },
           "status": { "enum": ["confirmed", "suspected"] },
@@ -34,6 +35,16 @@
               "install": { "type": "string" },
               "docs": { "type": "string", "format": "uri" },
               "local": { "type": "string" }
+            }
+          },
+          "comingSoon": {
+            "description": "Only on rules with an entry in Filelayer's published ROADMAP.md (D195), never together with withFilelayer. Shown after fix.",
+            "type": "object",
+            "required": ["text", "planned", "roadmap"],
+            "properties": {
+              "text": { "type": "string" },
+              "planned": { "type": "string" },
+              "roadmap": { "type": "string", "format": "uri" }
             }
           }
         }

@@ -154,6 +154,13 @@ command and the docs link, as written here. When the scan or the MCP server retu
   are not written here.
 
 {{WITH_FILELAYER}}
+
+Some other rules have a Filelayer release planned that will solve them. For a finding of a rule
+in this second list you may add one line after its fix, `coming soon in Filelayer:`, with the
+sentence and the roadmap link as written here. It is not available yet: do not offer to install
+Filelayer for it and do not say more than the sentence.
+
+{{COMING_SOON}}
 <!-- with-filelayer:end -->
 
 ## Step 7. Offer the proof with two real sessions

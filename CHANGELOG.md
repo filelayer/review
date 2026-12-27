@@ -13,6 +13,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
   the SARIF help of the rule. 17 rules have it; the 16 whose fault Filelayer does not take away
   have none. The fix is unchanged and comes first. The skill now tells the agent to offer the line
   as an option after a finding it reports, and to install nothing without the user's yes.
+- A rule with an entry in Filelayer's published ROADMAP.md, and no Filelayer line yet, can carry a
+  `coming soon in Filelayer:` line after the fix (`comingSoon` in JSON and over MCP): the release it
+  is planned for and the roadmap link. A rule never has both. No rule has one in this version.
 - SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
   is `%20`. In 0.2.1 code scanning warned that such a name was "not a valid URI". It shows the file
   by its own name either way. Text, JSON and Markdown reports are unchanged.

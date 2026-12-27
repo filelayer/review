@@ -9,7 +9,7 @@ import { scan, UsageError } from '../scan/index.js';
 import { requireFolder } from '../folder.js';
 import { prove, loadConfig } from '../prove/index.js';
 import { RULES, ruleById } from '../rules/registry.js';
-import { withFilelayer } from '../rules/with-filelayer.js';
+import { suggestionFor } from '../report.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const SKILL = () => readFileSync(new URL('../../skills/file-review/SKILL.md', import.meta.url), 'utf8');
@@ -68,7 +68,7 @@ export async function handle(msg, options = {}) {
         if (params.name === 'list_rules') return reply(text(JSON.stringify(RULES.map(({ id: rid, severity, claims, detector, title }) => ({ id: rid, severity, claims, detector, title })), null, 2)));
         if (params.name === 'explain_rule') {
           const r = ruleById(String(a.id ?? '').toUpperCase());
-          return r ? reply(text(JSON.stringify(withFilelayer(r.id) ? { ...r, withFilelayer: withFilelayer(r.id) } : r, null, 2))) : reply(text(`unknown rule ${a.id}`, true));
+          return r ? reply(text(JSON.stringify({ ...r, ...suggestionFor(r.id) }, null, 2))) : reply(text(`unknown rule ${a.id}`, true));
         }
         return fail(-32602, `unknown tool ${params.name}`);
       } catch (e) {

@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { RULES } from '../src/rules/registry.js';
 import { withFilelayer } from '../src/rules/with-filelayer.js';
-import { withFilelayerLine } from '../src/report.js';
+import { withFilelayerLine, comingSoonLine } from '../src/report.js';
+import { comingSoon } from '../src/rules/coming-soon.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const out = join(root, 'skills/file-review/SKILL.md');
@@ -15,7 +16,10 @@ export function renderSkill() {
     .map((r) => `- **${r.id}** (${r.severity}): ${r.title}. Not a problem when: ${r.falsePositives} Fix: ${r.fix}`);
   const offers = RULES.filter((r) => withFilelayer(r.id))
     .map((r) => `- **${r.id}**: ${withFilelayerLine(withFilelayer(r.id))}`);
-  return tpl.replace('{{RULES_SKILL}}', rows.join('\n')).replace('{{WITH_FILELAYER}}', offers.join('\n'));
+  const soon = RULES.filter((r) => comingSoon(r.id))
+    .map((r) => `- **${r.id}**: ${comingSoonLine(comingSoon(r.id))}`);
+  return tpl.replace('{{RULES_SKILL}}', rows.join('\n')).replace('{{WITH_FILELAYER}}', offers.join('\n'))
+    .replace('{{COMING_SOON}}', soon.length ? soon.join('\n') : '- None yet.');
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
   const text = renderSkill();
