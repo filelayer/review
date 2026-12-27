@@ -4,6 +4,7 @@
 // tokens before anything is parsed, and no URL is ever echoed back.
 import { stripSecrets } from './sanitize.js';
 import { newReport, addFinding } from '../report.js';
+import { inspectUrl } from './inspect.js';
 
 const DAY = 86400;
 const SIGV4_MAX = 604800;
@@ -120,11 +121,13 @@ export const URL_CHECKS = [
 /** Analyse several pasted URLs into one report. Lines that are empty or comments are skipped. */
 export function analyzeUrls(lines, opts = {}) {
   const report = newReport({ kind: 'url', count: 0 });
+  report.urls = []; // what each URL says about itself, field by field (inspect.js)
   let n = 0;
   for (const raw of lines) {
     if (!raw.trim() || raw.trim().startsWith('#')) continue;
     n++;
     analyzeOne(raw, `URL ${n}`, report, opts);
+    report.urls.push(inspectUrl(raw, { now: opts.now, label: `URL ${n}` }));
   }
   report.target.count = n;
   report.checked.unshift(`${n} pasted URL${n === 1 ? '' : 's'}, read offline with signatures and session tokens removed first`);

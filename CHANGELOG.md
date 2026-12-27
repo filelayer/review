@@ -6,6 +6,12 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
+- `url -` lists, under "What each URL says", what each pasted signed URL states about itself:
+  provider, operation, when it was signed (on Azure, from when it is valid) and when it ends, the
+  lifetime, the algorithm, the kind of key that signed it, the headers the signature covers, and the
+  content type and disposition it asks the storage to answer with. In the JSON report, `urls`, in
+  the schema. Offline as before; the path, the access key id, the account in a credential and a
+  file name in a disposition are never shown.
 - After the fix, a finding of a rule that Filelayer solves has an optional line on how Filelayer
   solves it: in the text and Markdown reports (`with Filelayer (optional):`), in the JSON report
   and over MCP (`withFilelayer`: the sentence, `npm install filelayer@next`, a link to the docs of

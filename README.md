@@ -43,7 +43,11 @@ Paste one URL per line, then Ctrl-D. It reads them offline, removes signatures a
 session tokens before parsing, and never prints a URL back: each finding names the URL's
 host (which may carry the bucket or storage account name), never its path, key or signature.
 It reports how long each lives, whether a long-term key signed it, whether it renders
-inline in a browser and whether an upload URL bounds its size.
+inline in a browser and whether an upload URL bounds its size. Under "What each URL says" it
+also lists, for each URL, what it states about itself: the operation, when it was signed (or, on
+Azure, from when it is valid) and when it ends, the algorithm, what kind of key signed it, the
+headers the signature covers, and the content type and disposition it asks the storage to answer
+with. File names in a disposition and access key ids are left out (`urls` in the JSON report).
 
 ## Your bucket
 

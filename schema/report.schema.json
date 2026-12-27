@@ -39,6 +39,32 @@
         }
       }
     },
+    "urls": {
+      "description": "Only in url reports: what each pasted URL states about itself, with signatures, session tokens, paths, access key ids and file names left out. A field the URL does not state is null.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "provider"],
+        "properties": {
+          "label": { "type": "string" },
+          "provider": { "type": ["string", "null"] },
+          "host": { "type": "string" },
+          "operation": { "type": ["string", "null"] },
+          "signedAt": { "type": ["string", "null"] },
+          "startsAt": { "type": ["string", "null"] },
+          "expiresAt": { "type": ["string", "null"] },
+          "lifetimeSeconds": { "type": ["integer", "null"] },
+          "secondsLeft": { "type": ["integer", "null"] },
+          "algorithm": { "type": ["string", "null"] },
+          "key": { "type": ["string", "null"] },
+          "signedHeaders": { "type": ["array", "null"], "items": { "type": "string" } },
+          "answerContentType": { "type": ["string", "null"] },
+          "answerDisposition": { "enum": ["inline", "attachment", "other", null] },
+          "removed": { "type": "array", "items": { "type": "string" } },
+          "problem": { "type": "string" }
+        }
+      }
+    },
     "notes": { "type": "array", "items": { "type": "string" } },
     "disclaimer": { "type": "string" }
   }
