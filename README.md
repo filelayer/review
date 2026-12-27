@@ -21,8 +21,8 @@ Filelayer, the library made by the makers of this review, solves, a finding also
 optional line after the fix: how Filelayer solves it, the install command, and a link to the
 line of Filelayer's published docs that says so (`withFilelayer` in the JSON report). A rule
 on which Filelayer's published roadmap plans work in a named release has a `coming soon` line
-instead, which quotes the plan, with that release and the roadmap link (`comingSoon`), until the
-release is out. A
+instead, which quotes the plan, with that release and the roadmap link (`comingSoon`). The line
+stays until this package is updated: nothing notices when that release ships. A
 bucket rule that Filelayer Managed, the hosted service, solves for its own buckets can have a
 `with Filelayer Managed` line, with the filelayer.dev page that says so (`withManaged`); never
 beside the Filelayer line, but after a coming-soon line when the rule has both, since each is true

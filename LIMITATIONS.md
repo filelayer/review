@@ -145,8 +145,9 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **A coming-soon line is a plan, not a feature.** It quotes Filelayer's ROADMAP.md at one commit
   and names the release the entry plans. If the plan moves, the line is wrong until this package
   is updated; until that release is on npm, the finding's fix is the only way to act on it.
-  The plan may cover only part of what the rule asks: FR-U04's entry checks an upload's first bytes
-  for PNG, JPEG, PDF and ZIP, and nothing for HTML or SVG. Nothing yet notices when the planned
+  The plan may cover only part of what the rule asks: FR-U04's entry checks an upload's declared
+  type against its first bytes when it is a type Filelayer can recognise that way, such as PNG,
+  JPEG, PDF or ZIP, and says other declared types are not checked. Nothing yet notices when the planned
   release is on npm, so the line can still say "planned" after it ships, until this package is
   updated.
 - **The Managed line is about Filelayer's own buckets.** It says what the hosted service does for the
