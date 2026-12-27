@@ -1,4 +1,5 @@
-// Ported from @filelayer/audit (Apache-2.0, same maintainer), unchanged.
+// Ported from @filelayer/audit (Apache-2.0, same maintainer); names are now compared without TAB, CR
+// and LF (below).
 // Removes every secret part of a signed URL BEFORE anything parses it.
 // Pure string work: no URL constructor, no DOM, no network. This file runs in
 // the browser page and in the CLI unchanged.
@@ -12,12 +13,19 @@ const SECRET_PARAMS = new Set([
   'sig', // Azure SAS
 ]);
 
+// TAB, CR and LF are dropped from a name before comparing it: the URL parser deletes them from the
+// whole input, so "X-Amz-Sig<TAB>nature" reaches the parsed query as X-Amz-Signature and was kept
+// here as an unknown name (06's review of PR 2, I2, 27 December 2026). Dropping them after decoding
+// also drops an encoded %09, which only removes more.
+const WS = /[\t\r\n]/g;
 function decodeName(s) {
+  let name;
   try {
-    return decodeURIComponent(s.replace(/\+/g, ' ')).toLowerCase();
+    name = decodeURIComponent(s.replace(/\+/g, ' '));
   } catch {
-    return s.toLowerCase();
+    name = s;
   }
+  return name.replace(WS, '').toLowerCase();
 }
 
 /**

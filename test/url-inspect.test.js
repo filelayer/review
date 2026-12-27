@@ -84,3 +84,101 @@ test('the schema describes urls, with the fields inspectUrl returns', () => {
   const props = Object.keys(schema.properties.urls.items.properties);
   for (const k of Object.keys(inspectUrl(URLS.azure, { now }))) assert.ok(props.includes(k), k);
 });
+
+// 06's review of PR 2 (27 December 2026), I1-I6: each test below fails with its fix taken out.
+import { stripSecrets } from '../src/url/sanitize.js';
+const s3 = (q, host = 'b.s3.amazonaws.com') => `https://${host}/k?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAABCDEFGHIJKLMNOP%2F20261217%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261217T100000Z&X-Amz-Expires=300&X-Amz-SignedHeaders=host&X-Amz-Signature=SIGSECRET${q}`;
+const gcsU = (q) => `https://storage.googleapis.com/b/k?X-Goog-Credential=x&X-Goog-Date=20261217T100000Z&X-Goog-SignedHeaders=host&X-Goog-Signature=GSIG${q}`;
+const azU = (q) => `https://acct.blob.core.windows.net/c/k?sp=r&sig=AZSIG${q}`;
+const outputs = (urls) => { const r = analyzeUrls(urls, { now }); return [JSON.stringify(r), renderText(r), renderMarkdown(r)]; };
+
+test('I1: a value copied from the URL cannot forge a line, carry an escape or arrive whole at 10 MB', () => {
+  const forged = '%0A%20%20%20%20ends%3A%20FORGED';
+  const urls = [
+    s3(`&x-id=GetObject${forged}`),
+    s3(`&x-id=GetObject%1b%5B31mFORGED`),
+    s3(`&response-content-type=text%2Fhtml${forged}`).replace('X-Amz-Algorithm=AWS4-HMAC-SHA256', `X-Amz-Algorithm=AWS4${forged}`).replace('SignedHeaders=host', `SignedHeaders=host%3Bx${forged}`),
+    gcsU(`&X-Goog-Algorithm=GOOG4-HMAC-SHA256${forged}&X-Goog-Expires=60`),
+    azU(`&sv=2022-11-02${forged}&se=2026-12-18T10:00:00Z&rsct=text%2Fplain${forged}&sp=rq%0A`),
+    s3('', 'x`y*z.s3.amazonaws.com'),
+  ];
+  for (const out of outputs(urls)) {
+    assert.ok(!out.includes('FORGED'), 'a forged value reached the report');
+    assert.ok(!out.includes('\x1b') && !out.includes('\\u001b'), 'an escape reached the report');
+    assert.ok(!out.includes('x`y'), 'a host outside the whitelist reached the report');
+  }
+  const i = inspectUrl(urls[0], { now });
+  assert.equal(i.operation, '(unrecognised)');
+  assert.equal(inspectUrl(urls[2], { now }).algorithm, '(unrecognised)');
+  assert.deepEqual(inspectUrl(urls[2], { now }).signedHeaders, ['host', '(unrecognised)']);
+  assert.equal(inspectUrl(urls[2], { now }).answerContentType, '(unrecognised)');
+  assert.match(inspectUrl(urls[4], { now }).algorithm, /service version \(unrecognised\)$/);
+  assert.equal(inspectUrl(urls[5], { now }).host, '(unrecognised)');
+  const big = 'A'.repeat(10 * 1024 * 1024);
+  for (const out of outputs([s3(`&x-id=${big}`), s3(`&response-content-type=text%2F${big}`), s3('').replace('SignedHeaders=host', `SignedHeaders=${'a;'.repeat(5e5)}`), `https://acct.blob.core.windows.net/c/k?sp=${'r'.repeat(1e6)}w&sv=2022-11-02&se=2026-12-18T10:00:00Z&sig=AZSIG`]))
+    assert.ok(out.length < 20000, `a ${out.length}-character report from four URLs`);
+  assert.equal(inspectUrl(s3('&x-id=PutObject'), { now }).operation, 'PutObject');
+});
+
+test('I2: a secret name with TAB, CR or LF inside is still removed, and its value is nowhere', () => {
+  const urls = [s3('').replace('X-Amz-Signature=SIGSECRET', 'X-Amz-Sig\tnature=SECRETX'), s3('&X-Amz-Security-To\nken=SECRETY'), `https://acct.blob.core.windows.net/c/k?sv=2022-11-02&se=2026-12-18T10:00:00Z&sp=r&si\tg=SECRETZ`, s3('&X-Amz-Signa\r\nture=SECRETW')];
+  assert.deepEqual(stripSecrets(urls[0]).removed, ['x-amz-signature']);
+  assert.deepEqual(stripSecrets(urls[1]).removed, ['x-amz-signature', 'x-amz-security-token']);
+  assert.deepEqual(stripSecrets(urls[2]).removed, ['sig']);
+  assert.deepEqual(stripSecrets(urls[3]).removed, ['x-amz-signature', 'x-amz-signature']);
+  for (const u of urls) for (const s of ['SECRETX', 'SECRETY', 'SECRETZ', 'SECRETW']) assert.ok(!stripSecrets(u).url.includes(s), s);
+  for (const out of outputs(urls)) for (const s of ['SECRETX', 'SECRETY', 'SECRETZ', 'SECRETW']) assert.ok(!out.includes(s), `${s} reached the report`);
+  assert.equal(inspectUrl(urls[2], { now }).provider, 'Azure Blob Storage');
+});
+
+test('I3: an impossible X-Amz-Date or X-Goog-Date is not a date', () => {
+  for (const d of ['20261317T100000Z', '20260230T100000Z', '20261217T240000Z', '20261217T106000Z']) {
+    assert.equal(inspectUrl(s3('').replace('20261217T100000Z', d), { now }).signedAt, null, d);
+    assert.equal(inspectUrl(gcsU('&X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Expires=60').replace('20261217T100000Z', d), { now }).signedAt, null, d);
+    assert.ok(analyzeUrls([s3('').replace('20261217T100000Z', d)], { now }).notChecked.some((n) => /lifetime/.test(n.what)), d);
+  }
+  assert.equal(inspectUrl(s3(''), { now }).signedAt, '2026-12-17T10:00:00.000Z');
+});
+
+test('I4: Azure st and se are read only as UTC ISO 8601, never in the machine\'s time zone', () => {
+  for (const se of ['1', '2026-12-18T10:00:00', '2026-12-18T10:00', '2026-13-01', '2026-12-18T10:00:00%2B01:00', 'Dec 18 2026']) {
+    assert.equal(inspectUrl(azU(`&sv=2022-11-02&se=${se}`), { now }).expiresAt, null, se);
+    assert.ok(analyzeUrls([azU(`&sv=2022-11-02&se=${se}`)], { now }).notChecked.some((n) => /se \(expiry\)/.test(n.reason)), se);
+  }
+  assert.equal(inspectUrl(azU('&sv=2022-11-02&st=2026-12-17T10:00Z&se=2026-12-18'), { now }).expiresAt, '2026-12-18T00:00:00.000Z');
+  assert.equal(inspectUrl(azU('&sv=2022-11-02&st=2026-12-17T10:00Z&se=2026-12-18'), { now }).startsAt, '2026-12-17T10:00:00.000Z');
+  assert.equal(inspectUrl(azU('&sv=2022-11-02&se=2026-12-18T10:00:00.1234567Z'), { now }).expiresAt, '2026-12-18T10:00:00.123Z');
+});
+
+test('I5: a V4 expiry above seven days says the URL is not valid, not how long it lives', () => {
+  const s = inspectUrl(s3('').replace('X-Amz-Expires=300', 'X-Amz-Expires=31536000'), { now });
+  assert.equal(s.expiresAt, null); assert.equal(s.lifetimeSeconds, null);
+  assert.match(s.problem, /X-Amz-Expires is 31536000 seconds, above the 604800 \(7 days\) Signature Version 4 allows/);
+  const text = renderText(analyzeUrls([s3('').replace('X-Amz-Expires=300', 'X-Amz-Expires=31536000')], { now }));
+  assert.match(text, /ends: never valid: X-Amz-Expires is 31536000/);
+  assert.ok(!/valid for: 365 days/.test(text));
+  const g = inspectUrl(gcsU('&X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Expires=604801'), { now });
+  assert.equal(g.expiresAt, null); assert.match(g.problem, /X-Goog-Expires is 604801 seconds/);
+  assert.equal(inspectUrl(s3('').replace('X-Amz-Expires=300', 'X-Amz-Expires=604800'), { now }).lifetimeSeconds, 604800);
+});
+
+test('I6: an unknown X-Goog-Algorithm is unrecognised, and X-Amz on a Google host is not called S3', () => {
+  const g = inspectUrl(gcsU('&X-Goog-Algorithm=GOOG4-FOO-SHA256&X-Goog-Expires=60'), { now });
+  assert.equal(g.algorithm, '(unrecognised)'); assert.equal(g.key, '(unrecognised)');
+  const r = analyzeUrls([gcsU('&X-Goog-Algorithm=GOOG4-FOO-SHA256&X-Goog-Expires=60')], { now });
+  assert.ok(!JSON.stringify(r).includes('service account'));
+  assert.equal(inspectUrl(gcsU('&X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Expires=60'), { now }).key, 'a service account (RSA)');
+  for (const host of ['storage.googleapis.com', 'bkt.storage.googleapis.com']) {
+    const i = inspectUrl(s3('', host), { now });
+    assert.equal(i.provider, 'Google Cloud Storage (S3-compatible signature)');
+    assert.ok(!/AWS|IAM/.test(i.key) || /do not apply/.test(i.key), i.key);
+    for (const out of outputs([s3('', host)])) assert.ok(!out.includes('S3 (Signature Version 4)'), host);
+  }
+});
+
+test('an epoch Date cannot hold is not a date, and does not throw', () => {
+  const p = Buffer.from(JSON.stringify({ iat: 1e20, exp: 1e20 })).toString('base64url');
+  const urls = [`https://p.supabase.co/storage/v1/object/sign/d/k?token=eyJhbGciOiJIUzI1NiJ9.${p}.JWTSIG`, 'https://b.s3.amazonaws.com/k?AWSAccessKeyId=AKIAABCDEFGHIJKLMNOP&Expires=99999999999999&Signature=S'];
+  assert.doesNotThrow(() => outputs(urls));
+  assert.equal(inspectUrl(urls[0], { now }).expiresAt, null);
+});

@@ -5,12 +5,12 @@
 import { stripSecrets } from './sanitize.js';
 import { newReport, addFinding } from '../report.js';
 import { inspectUrl } from './inspect.js';
+import { parseAmzDate, isoDate, fromEpoch, hostForReport, V4_MAX_SECONDS } from './fields.js';
 
 const DAY = 86400;
-const SIGV4_MAX = 604800;
+const SIGV4_MAX = V4_MAX_SECONDS;
 const RENDERS_INLINE = new Set(['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml', 'text/javascript', 'application/javascript']);
 
-const parseAmzDate = (s) => { const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(s ?? ''); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : null; };
 function jwtPayload(token) {
   const seg = (token ?? '').split('.')[1];
   if (!seg) return null;
@@ -33,7 +33,6 @@ const inlineType = (p, ctKey, cdKey) => {
   const ct = (p.get(ctKey) ?? '').split(';')[0].trim().toLowerCase();
   return RENDERS_INLINE.has(ct) && !(p.get(cdKey) ?? '').toLowerCase().startsWith('attachment') ? ct : null;
 };
-const isoDate = (s) => { if (!s) return null; const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00Z` : s); return Number.isNaN(d.getTime()) ? null : d; };
 const expiryNote = (ctx, expiresAt) => {
   const left = Math.round((expiresAt.getTime() - ctx.now.getTime()) / 1000);
   ctx.note(left <= 0 ? `expired ${duration(left)} ago, at ${expiresAt.toISOString()}` : `expires in ${duration(left)}, at ${expiresAt.toISOString()}`);
@@ -45,8 +44,8 @@ export const URL_CHECKS = [
     run(ctx) {
       const { p } = ctx;
       if (!p.has('x-goog-algorithm')) {
-        const epoch = Number(p.get('expires'));
-        if (Number.isInteger(epoch) && epoch > 0) expiryNote(ctx, new Date(epoch * 1000));
+        const at = fromEpoch(Number(p.get('expires')));
+        if (at) expiryNote(ctx, at);
         ctx.notChecked('lifetime', 'V2 signing does not record when the URL was signed');
         return;
       }
@@ -63,7 +62,8 @@ export const URL_CHECKS = [
     run(ctx) {
       const alg = (ctx.p.get('x-goog-algorithm') ?? '').toUpperCase();
       if (alg === 'GOOG4-HMAC-SHA256') ctx.find('FR-U05', 'signed with an HMAC key (GOOG4-HMAC-SHA256), a long-term key; a URL it signed stays valid until it expires or the key is rotated or deleted');
-      else ctx.notChecked('key type', 'signed with a service account (RSA): the URL does not say whether a downloaded key or IAM signing was used');
+      else if (alg === 'GOOG4-RSA-SHA256') ctx.notChecked('key type', 'signed with a service account (RSA): the URL does not say whether a downloaded key or IAM signing was used');
+      else ctx.notChecked('key type', 'X-Goog-Algorithm is not one Google Cloud Storage documents (GOOG4-HMAC-SHA256 or GOOG4-RSA-SHA256)');
     },
   },
   {
@@ -104,8 +104,9 @@ export const URL_CHECKS = [
     id: 'azure/write', rule: 'FR-U03', provider: 'Azure Blob Storage',
     run(ctx) {
       const sp = ctx.p.get('sp') ?? '';
-      if (/[acw]/.test(sp)) ctx.find('FR-U03', `grants upload (sp=${sp.replace(/[^a-z]/gi, '')}); a SAS cannot bound the size of what is uploaded`);
-      if (/d/.test(sp)) ctx.note(`also grants delete (sp=${sp.replace(/[^a-z]/gi, '')})`);
+      const letters = [...new Set(sp.replace(/[^a-z]/gi, ''))].join(''); // at most 52 letters echoed
+      if (/[acw]/.test(sp)) ctx.find('FR-U03', `grants upload (sp=${letters}); a SAS cannot bound the size of what is uploaded`);
+      if (/d/.test(sp)) ctx.note(`also grants delete (sp=${letters})`);
       if (/http(?!s)/.test(ctx.p.get('spr') ?? '')) ctx.note('allows plain HTTP (spr includes http)');
     },
   },
@@ -145,14 +146,15 @@ function analyzeOne(raw, label, report, opts) {
   for (const [k, v] of u.searchParams) if (!p.has(k.toLowerCase())) p.set(k.toLowerCase(), v);
   const host = u.hostname.toLowerCase();
   const isR2 = host.endsWith('.r2.cloudflarestorage.com');
+  const isGcs = host === 'storage.googleapis.com' || host.endsWith('.storage.googleapis.com');
   const hadSessionToken = removed.includes('x-amz-security-token');
   let provider = 'unknown';
-  if (p.has('x-amz-algorithm') || p.has('x-amz-credential')) provider = isR2 ? 'Cloudflare R2' : 'S3 (Signature Version 4)';
+  if (p.has('x-amz-algorithm') || p.has('x-amz-credential')) provider = isR2 ? 'Cloudflare R2' : isGcs ? 'Google Cloud Storage (S3-compatible signature)' : 'S3 (Signature Version 4)';
   else if (p.has('awsaccesskeyid') && p.has('expires')) provider = 'S3 (Signature Version 2)';
   else if (/\/storage\/v1\/object\/sign\//.test(u.pathname) && p.has('token')) provider = 'Supabase Storage';
   else if ([...p.keys()].some((k) => k.startsWith('x-goog-')) || p.has('googleaccessid')) provider = 'Google Cloud Storage';
   else if (p.has('sv') && p.has('se') && removed.includes('sig')) provider = 'Azure Blob Storage';
-  const ev = (t) => `${label} (${provider}, ${host}): ${t}`;
+  const ev = (t) => `${label} (${provider}, ${hostForReport(host)}): ${t}`;
   const find = (rule, t) => addFinding(report, { rule, status: 'confirmed', observed: true, evidence: ev(t) });
   const note = (t) => report.notes.push(ev(t));
 
@@ -175,8 +177,9 @@ function analyzeOne(raw, label, report, opts) {
     note(left <= 0 ? `expired ${duration(left)} ago, at ${expiresAt.toISOString()}` : `expires in ${duration(left)}, at ${expiresAt.toISOString()}`);
   };
 
-  if (provider === 'S3 (Signature Version 4)' || provider === 'Cloudflare R2') {
+  if (provider === 'S3 (Signature Version 4)' || provider === 'Cloudflare R2' || provider === 'Google Cloud Storage (S3-compatible signature)') {
     if (provider === 'Cloudflare R2') report.notChecked.push({ what: `${label} key type`, reason: 'R2 keys do not show whether they are long-term or temporary' });
+    else if (isGcs) report.notChecked.push({ what: `${label} key type`, reason: 'an S3-compatible signature on Google Cloud Storage: the AWS key id formats do not apply' });
     else keyType((p.get('x-amz-credential') ?? '').split('/')[0]);
     const signedAt = parseAmzDate(p.get('x-amz-date'));
     const exp = Number(p.get('x-amz-expires'));
@@ -197,14 +200,14 @@ function analyzeOne(raw, label, report, opts) {
   if (provider === 'S3 (Signature Version 2)') {
     keyType(p.get('awsaccesskeyid'));
     find('FR-U06', 'signed with Signature Version 2');
-    const epoch = Number(p.get('expires'));
-    if (Number.isInteger(epoch) && epoch > 0) expiry(null, new Date(epoch * 1000), null);
+    const at = fromEpoch(Number(p.get('expires')));
+    if (at) expiry(null, at, null);
     report.notChecked.push({ what: `${label} lifetime`, reason: 'Signature Version 2 does not record when the URL was signed' });
   }
   if (provider === 'Supabase Storage') {
     const c = jwtPayload(p.get('token'));
-    if (c && Number.isInteger(c.exp)) {
-      const signedAt = Number.isInteger(c.iat) ? new Date(c.iat * 1000) : null;
+    if (c && fromEpoch(c.exp)) {
+      const signedAt = fromEpoch(c.iat);
       expiry(signedAt, new Date(c.exp * 1000), signedAt ? c.exp - c.iat : null);
       note('read from the token, not verified; rotating and revoking the project\'s URL signing key makes existing signed URLs fail, but CDN copies can be served until purged');
     } else report.notChecked.push({ what: `${label} lifetime`, reason: 'the token could not be decoded' });

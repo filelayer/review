@@ -40,8 +40,9 @@ or `REVIEW_PROVE_ORIGINS`: a config file never decides where your sessions go. T
     npx @filelayer/review url -
 
 Paste one URL per line, then Ctrl-D. It reads them offline, removes signatures and
-session tokens before parsing, and never prints a URL back: each finding names the URL's
-host (which may carry the bucket or storage account name), never its path, key or signature.
+session tokens before parsing, and never prints a URL back: it prints the URL's host, never
+its path, key or signature. The host is shown in every finding and under "What each URL says",
+and it may carry the bucket name, the Azure storage account name or, on R2, the account id.
 It reports how long each lives, whether a long-term key signed it, whether it renders
 inline in a browser and whether an upload URL bounds its size. Under "What each URL says" it
 also lists, for each URL, what it states about itself: the operation, when it was signed (or, on
