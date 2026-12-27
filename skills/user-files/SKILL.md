@@ -42,8 +42,8 @@ goes wrong without it.
 - Every read, list, download, share, replace and delete checks that the caller may act on that
   file, in that workspace, on every request. A query that lists files always filters by workspace.
 - When a membership or role lookup finds nothing, deny. Never fall back to a default role.
-- File ids and storage keys are random (a cryptographic source, at least 128 bits), and the
-  server chooses them. A guessable id is not a check, but a random one does not replace the check.
+- File ids and storage keys are random (a cryptographic source, at least 122 random bits, as
+  crypto.randomUUID gives), and the server chooses them. A guessable id is not a check, but a random one does not replace the check.
 - Without this: one user reads or deletes another workspace's files by changing an id.
 
 ## Step 3. Uploads

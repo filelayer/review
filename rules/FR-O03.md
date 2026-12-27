@@ -1,6 +1,6 @@
 # FR-O03: User files are listed with no owner or workspace in the filter
 
-- Category: undefined
+- Category: Whose each file is: owner and workspace in rows, keys and listings
 - Severity: high
 - Can claim: suspected (read from code; the finding says what it depends on)
 - Raised by: static

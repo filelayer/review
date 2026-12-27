@@ -180,7 +180,7 @@ export const RULES = [
     title: 'Share tokens or file ids are generated with a guessable source',
     why: 'Math.random, timestamps and counters can be predicted or enumerated, so links and ids can be found without being given.',
     falsePositives: 'The value is not used as an access secret anywhere.',
-    fix: 'Generate tokens with a cryptographic source (crypto.randomBytes, crypto.randomUUID) and at least 128 bits.',
+    fix: 'Generate tokens with a cryptographic source (crypto.randomBytes, crypto.randomUUID) and at least 122 random bits, as crypto.randomUUID gives.',
   },
 
   // Ownership: whose each file is, so one customer's files cannot mix with another's.
@@ -196,7 +196,7 @@ export const RULES = [
     title: 'An upload\'s storage key has nothing of the owner or workspace in it',
     why: 'Objects of every customer then sit side by side under one prefix: a key built from the file name lets two users overwrite each other, and with no workspace prefix you cannot list, move, limit or delete one customer\'s objects without reading your database for each key.',
     falsePositives: 'The key is a random id the database maps to an owner, and the app never lists or deletes by prefix; or the bucket holds only public assets.',
-    fix: 'Start every key with the workspace (or tenant) id and end it with a random id the server chooses: for example `${workspaceId}/${randomUUID()}`. Keep the file name in the database, not in the key.',
+    fix: 'Start every key with the workspace (or tenant) id and end it with a random id the server chooses (at least 122 random bits, as crypto.randomUUID gives): for example `${workspaceId}/${randomUUID()}`. Keep the file name in the database, not in the key.',
   },
   {
     id: 'FR-O03', category: 'ownership', severity: 'high', detector: ['static'], claims: 'suspected',
@@ -305,6 +305,7 @@ export const CATEGORIES = {
   link: 'Share links: expiry and revocation',
   cors: 'CORS',
   type: 'Content types served inline',
+  ownership: 'Whose each file is: owner and workspace in rows, keys and listings',
   proof: 'Proof with two real sessions against the running app',
 };
 

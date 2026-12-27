@@ -1,6 +1,6 @@
 # FR-O02: An upload's storage key has nothing of the owner or workspace in it
 
-- Category: undefined
+- Category: Whose each file is: owner and workspace in rows, keys and listings
 - Severity: medium
 - Can claim: suspected (read from code; the finding says what it depends on)
 - Raised by: static
@@ -15,4 +15,4 @@ The key is a random id the database maps to an owner, and the app never lists or
 
 ## How to fix it
 
-Start every key with the workspace (or tenant) id and end it with a random id the server chooses: for example `${workspaceId}/${randomUUID()}`. Keep the file name in the database, not in the key.
+Start every key with the workspace (or tenant) id and end it with a random id the server chooses (at least 122 random bits, as crypto.randomUUID gives): for example `${workspaceId}/${randomUUID()}`. Keep the file name in the database, not in the key.
