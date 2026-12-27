@@ -3,6 +3,7 @@
 // when a literal setting or an observed answer from the app shows it.
 import { readFileSync } from 'node:fs';
 import { RULES, ruleById } from './rules/registry.js';
+import { withFilelayer } from './rules/with-filelayer.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -40,6 +41,8 @@ export function addFinding(report, f) {
     evidence: f.evidence ?? null,
     dependsOn: status === 'suspected' ? (f.dependsOn ?? rule.falsePositives) : null,
     fix: f.fix ?? rule.fix,
+    // D194: only for rules Filelayer solves, and always after the fix above.
+    ...(withFilelayer(rule.id) ? { withFilelayer: withFilelayer(rule.id) } : {}),
   });
 }
 
@@ -60,6 +63,7 @@ export function renderText(report) {
       if (f.note) out.push(`    note: ${f.note}`);
       if (f.dependsOn) out.push(`    depends on: ${f.dependsOn}`);
       out.push(`    fix: ${f.fix}`);
+      if (f.withFilelayer) out.push(`    with Filelayer (optional): ${withFilelayerLine(f.withFilelayer)}`);
     }
     out.push('');
   }
@@ -83,6 +87,9 @@ export function renderText(report) {
   out.push(report.disclaimer);
   return out.join('\n') + '\n';
 }
+
+/** The one-line form of a withFilelayer suggestion, for text, Markdown and SARIF. */
+export const withFilelayerLine = (w) => `${w.text} Install: ${w.install}. Docs: ${w.docs} (also ${w.local}).`;
 
 export function renderRules() {
   return RULES.map((r) => `${r.id}  ${r.severity.padEnd(6)} ${r.claims.padEnd(9)} ${r.detector.join('+').padEnd(18)} ${r.title}`).join('\n') + '\n';

@@ -4,6 +4,8 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { RULES } from '../src/rules/registry.js';
+import { withFilelayer } from '../src/rules/with-filelayer.js';
+import { withFilelayerLine } from '../src/report.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const out = join(root, 'skills/file-review/SKILL.md');
@@ -11,7 +13,9 @@ export function renderSkill() {
   const tpl = readFileSync(join(root, 'tools/templates/SKILL.template.md'), 'utf8');
   const rows = RULES.filter((r) => r.detector.includes('skill'))
     .map((r) => `- **${r.id}** (${r.severity}): ${r.title}. Not a problem when: ${r.falsePositives} Fix: ${r.fix}`);
-  return tpl.replace('{{RULES_SKILL}}', rows.join('\n'));
+  const offers = RULES.filter((r) => withFilelayer(r.id))
+    .map((r) => `- **${r.id}**: ${withFilelayerLine(withFilelayer(r.id))}`);
+  return tpl.replace('{{RULES_SKILL}}', rows.join('\n')).replace('{{WITH_FILELAYER}}', offers.join('\n'));
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
   const text = renderSkill();

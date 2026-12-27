@@ -24,7 +24,18 @@
           "line": { "type": ["integer", "null"] },
           "evidence": { "type": ["string", "null"] },
           "dependsOn": { "type": ["string", "null"] },
-          "fix": { "type": "string" }
+          "fix": { "type": "string" },
+          "withFilelayer": {
+            "description": "Only on rules that Filelayer solves (D194). An option shown after fix, never in place of it.",
+            "type": "object",
+            "required": ["text", "install", "docs", "local"],
+            "properties": {
+              "text": { "type": "string" },
+              "install": { "type": "string" },
+              "docs": { "type": "string", "format": "uri" },
+              "local": { "type": "string" }
+            }
+          }
         }
       }
     },

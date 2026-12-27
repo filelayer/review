@@ -133,6 +133,16 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   repository's workflow runs can read, unless you set `job-summary: false`, and uploads its SARIF
   report to your repository's code scanning.
 
+## The Filelayer line
+
+- **It is written by the makers of Filelayer.** Each sentence rests on a line of Filelayer's
+  published docs, quoted and checked against one release tag, which the docs link names. It says
+  what Filelayer does in that version; a later version may say more or less, until this package is
+  updated.
+- **It says what Filelayer does, not that your app would be safe with it.** Filelayer still takes
+  the user, the workspace and the role from your own code, so FR-A04, FR-A05 and FR-P04 have no
+  Filelayer line, and neither do the rules about the bucket's own settings.
+
 ## Forms
 
 - **`prove` findings do not appear in SARIF.** SARIF needs a file and line, and a runtime finding
