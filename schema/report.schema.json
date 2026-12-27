@@ -15,6 +15,10 @@
       "items": {
         "type": "object",
         "required": ["rule", "status", "severity", "title", "fix"],
+        "allOf": [
+          { "not": { "required": ["withFilelayer", "comingSoon"] } },
+          { "not": { "required": ["withFilelayer", "withManaged"] } }
+        ],
         "properties": {
           "rule": { "type": "string", "pattern": "^FR-[ABOULCTP][0-9]{2}$" },
           "status": { "enum": ["confirmed", "suspected"] },
@@ -34,6 +38,25 @@
               "install": { "type": "string" },
               "docs": { "type": "string", "format": "uri" },
               "local": { "type": "string" }
+            }
+          },
+          "withManaged": {
+            "description": "Only on rules that Filelayer Managed solves for its own buckets, with the published filelayer.dev page that says so; never together with withFilelayer, and beside comingSoon when both are true. Shown after fix.",
+            "type": "object",
+            "required": ["text", "page"],
+            "properties": {
+              "text": { "type": "string" },
+              "page": { "type": "string", "format": "uri" }
+            }
+          },
+          "comingSoon": {
+            "description": "Only on rules with an entry in Filelayer's published ROADMAP.md (D195), never together with withFilelayer. Shown after fix.",
+            "type": "object",
+            "required": ["text", "planned", "roadmap"],
+            "properties": {
+              "text": { "type": "string" },
+              "planned": { "type": "string" },
+              "roadmap": { "type": "string", "format": "uri" }
             }
           }
         }

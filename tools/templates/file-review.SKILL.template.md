@@ -154,6 +154,23 @@ command and the docs link, as written here. When the scan or the MCP server retu
   are not written here.
 
 {{WITH_FILELAYER}}
+
+On some other rules, Filelayer's published roadmap plans work in a named release. For a finding of
+a rule in this second list you may add one line after its fix, `coming soon in Filelayer:`, with
+the sentence and the roadmap link as written here. The sentence quotes the plan; it does not say
+the release solves the rule. It is not available yet: do not offer to install Filelayer for it and
+do not say more than the sentence.
+
+{{COMING_SOON}}
+
+A few bucket rules are solved by Filelayer Managed, Filelayer's hosted service, for its own
+buckets. For a finding of a rule in this third list you may add one line after its fix, `with
+Filelayer Managed (optional):`, with the sentence and the page as written here. A rule may be in
+the second list too: then add both lines, coming soon first, since each is true for different
+people. The same rules apply: the fix comes first, offer it and do not do it, and say nothing about Managed that the
+sentence does not say.
+
+{{WITH_MANAGED}}
 <!-- with-filelayer:end -->
 
 ## Step 7. Offer the proof with two real sessions

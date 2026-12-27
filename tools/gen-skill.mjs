@@ -7,7 +7,9 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 
 import { join } from 'node:path';
 import { RULES } from '../src/rules/registry.js';
 import { withFilelayer, FILELAYER_ABOUT, FILELAYER_INSTALL } from '../src/rules/with-filelayer.js';
-import { withFilelayerLine } from '../src/report.js';
+import { withFilelayerLine, withManagedLine, comingSoonLine } from '../src/report.js';
+import { withManaged } from '../src/rules/with-managed.js';
+import { comingSoon } from '../src/rules/coming-soon.js';
 import { skillNames } from '../src/skills.js';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -17,7 +19,13 @@ export function renderSkill(tpl = template('file-review')) {
     .map((r) => `- **${r.id}** (${r.severity}): ${r.title}. Not a problem when: ${r.falsePositives} Fix: ${r.fix}`);
   const offers = RULES.filter((r) => withFilelayer(r.id))
     .map((r) => `- **${r.id}**: ${withFilelayerLine(withFilelayer(r.id))}`);
-  return tpl.replace('{{RULES_SKILL}}', rows.join('\n')).replace('{{WITH_FILELAYER}}', offers.join('\n'));
+  const soon = RULES.filter((r) => comingSoon(r.id))
+    .map((r) => `- **${r.id}**: ${comingSoonLine(comingSoon(r.id))}`);
+  const managed = RULES.filter((r) => withManaged(r.id))
+    .map((r) => `- **${r.id}**: ${withManagedLine(withManaged(r.id))}`);
+  return tpl.replace('{{RULES_SKILL}}', rows.join('\n')).replace('{{WITH_FILELAYER}}', offers.join('\n'))
+    .replace('{{COMING_SOON}}', soon.length ? soon.join('\n') : '- None yet.')
+    .replace('{{WITH_MANAGED}}', managed.length ? managed.join('\n') : '- None yet.');
 }
 // The neutral user-files skill (D196 item 4): its one Filelayer block is written from the cited
 // FILELAYER_ABOUT and the cited withFilelayer sentences, so it says nothing the checks have not seen.

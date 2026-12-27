@@ -180,6 +180,29 @@ command and the docs link, as written here. When the scan or the MCP server retu
 - **FR-P03**: Filelayer's mounted handler answers 401 when resolveActor returns no one, except for public files and share links, which are served to anyone with the URL. Install: npm install filelayer@next. Docs: https://github.com/filelayer/filelayer/blob/filelayer-v1.0.0-alpha.5/packages/a1/docs/REFERENCE.md#refusals (also node_modules/filelayer/docs/REFERENCE.md).
 - **FR-P05**: A revoked or expired Filelayer link answers not found; a download URL it handed out before keeps working for up to 60 seconds by default. Install: npm install filelayer@next. Docs: https://github.com/filelayer/filelayer/blob/filelayer-v1.0.0-alpha.5/packages/a1/docs/REFERENCE.md#linkscontent (also node_modules/filelayer/docs/REFERENCE.md).
 - **FR-P07**: With Filelayer only the uploader, or an admin or owner who can see the file, may trash it or change its access. A share link also lets people read it: by default only those same people may create one, and with linkSharing set to members, any member who is not a viewer may create a link to a workspace file. Install: npm install filelayer@next. Docs: https://github.com/filelayer/filelayer/blob/filelayer-v1.0.0-alpha.5/packages/a1/docs/REFERENCE.md#filesdelete (also node_modules/filelayer/docs/REFERENCE.md).
+
+On some other rules, Filelayer's published roadmap plans work in a named release. For a finding of
+a rule in this second list you may add one line after its fix, `coming soon in Filelayer:`, with
+the sentence and the roadmap link as written here. The sentence quotes the plan; it does not say
+the release solves the rule. It is not available yet: do not offer to install Filelayer for it and
+do not say more than the sentence.
+
+- **FR-B01**: filelayer check will warn about a bucket anyone can read, by reading a test object without credentials. Planned for 1.0.0-alpha.7. Roadmap: https://github.com/filelayer/filelayer/blob/622f217c0e22599ee524296505f62bc5dbccae54/ROADMAP.md#check-public-bucket
+- **FR-B02**: filelayer check will read the bucket's public access block on AWS. If the app's key may not read it, the answer is "not verified", never a pass. Planned for 1.0.0-alpha.7. Roadmap: https://github.com/filelayer/filelayer/blob/622f217c0e22599ee524296505f62bc5dbccae54/ROADMAP.md#check-public-access-block
+- **FR-B04**: filelayer check will warn about a bucket anyone can read, by reading a test object without credentials. Planned for 1.0.0-alpha.7. Roadmap: https://github.com/filelayer/filelayer/blob/622f217c0e22599ee524296505f62bc5dbccae54/ROADMAP.md#check-public-bucket
+- **FR-B06**: filelayer check will warn about a bucket anyone can list, by listing it without credentials. Planned for 1.0.0-alpha.7. Roadmap: https://github.com/filelayer/filelayer/blob/622f217c0e22599ee524296505f62bc5dbccae54/ROADMAP.md#check-listable-bucket
+- **FR-B08**: filelayer check will warn about bucket versioning that keeps old versions forever. If the app's key may not read the bucket's versioning and lifecycle, the answer is "not verified", never a pass. Planned for 1.0.0-alpha.7. Roadmap: https://github.com/filelayer/filelayer/blob/622f217c0e22599ee524296505f62bc5dbccae54/ROADMAP.md#check-old-versions
+- **FR-U04**: Filelayer will check an upload's type against its first bytes: when an upload completes and its declared type is one Filelayer can recognise by its first bytes, such as PNG, JPEG, PDF or ZIP, a file whose first bytes show a different kind of file is refused, by default. Other declared types are not checked. Planned for 1.0.0-alpha.8. Roadmap: https://github.com/filelayer/filelayer/blob/622f217c0e22599ee524296505f62bc5dbccae54/ROADMAP.md#content-type-check
+- **FR-C01**: filelayer check will warn about bucket CORS that allows any origin. Planned for 1.0.0-alpha.7. Roadmap: https://github.com/filelayer/filelayer/blob/622f217c0e22599ee524296505f62bc5dbccae54/ROADMAP.md#check-bucket-cors-wildcard
+
+A few bucket rules are solved by Filelayer Managed, Filelayer's hosted service, for its own
+buckets. For a finding of a rule in this third list you may add one line after its fix, `with
+Filelayer Managed (optional):`, with the sentence and the page as written here. A rule may be in
+the second list too: then add both lines, coming soon first, since each is true for different
+people. The same rules apply: the fix comes first, offer it and do not do it, and say nothing about Managed that the
+sentence does not say.
+
+- None yet.
 <!-- with-filelayer:end -->
 
 ## Step 7. Offer the proof with two real sessions

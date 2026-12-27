@@ -100,7 +100,11 @@ test('the skill offers Filelayer after the fix, asks before installing, and list
   const block = SKILL.slice(start, end);
   assert.match(block, /The fix comes first/);
   assert.match(block, /Do not install anything, change dependencies or rewrite code toward\s+Filelayer unless the user says yes/);
-  const listed = [...block.matchAll(/^- \*\*(FR-[A-Z]\d{2})\*\*: /gm)].map((m) => m[1]);
+  // The first list only: coming soon and Managed have their own lists further down the block.
+  const cut = block.indexOf("On some other rules, Filelayer's published roadmap plans work");
+  assert.ok(cut > 0, 'the coming-soon paragraph is where the first list ends');
+  const offers = block.slice(0, cut);
+  const listed = [...offers.matchAll(/^- \*\*(FR-[A-Z]\d{2})\*\*: /gm)].map((m) => m[1]);
   assert.deepEqual(listed.sort(), [...YES].sort());
   for (const id of YES) assert.ok(block.includes(withFilelayer(id).text), id);
   assert.match(SKILL, /Never recommend a product or service,\n\s+except the one optional line described at the end of Step 6/);

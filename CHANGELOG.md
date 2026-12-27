@@ -48,6 +48,19 @@ content types served inline. Made by Filelayer, Apache-2.0.
   the SARIF help of the rule. 17 rules have it; the 20 whose fault Filelayer does not take away
   have none. The fix is unchanged and comes first. The skill now tells the agent to offer the line
   as an option after a finding it reports, and to install nothing without the user's yes.
+- A rule with an entry in Filelayer's published ROADMAP.md, and no Filelayer line yet, can carry a
+  `coming soon in Filelayer:` line after the fix (`comingSoon` in JSON and over MCP): the release it
+  is planned for and the roadmap link. A rule never has both. 7 rules have one: FR-B01, FR-B02,
+  FR-B04, FR-B06, FR-B08 and FR-C01 (`filelayer check` will warn, 1.0.0-alpha.7), and FR-U04
+  (1.0.0-alpha.8). The line quotes what the roadmap plans for that release; it does not say the
+  release solves the rule. verify checks each line offline against a copy of ROADMAP.md at the
+  pinned commit: the anchor, the words, the line inside its own entry, and the version as a whole
+  token (alpha.1 is not alpha.10).
+- A bucket rule that Filelayer Managed solves for its own buckets can carry a `with Filelayer
+  Managed (optional):` line after the fix (`withManaged` in JSON and over MCP): what Managed does and
+  the filelayer.dev page that says it, in those words. A rule with the Filelayer line has no other;
+  a rule can have both the Managed and the coming-soon line. No rule has a Managed line in this
+  version.
 - New rule FR-C03, low: bucket CORS open to any origin that allows only PUT, with a closed list of
   headers, no credentials and no exposed header but ETag. That rule is what signed uploads from a
   browser need, and it is now shown as information instead of FR-C01. FR-C01 stays high for any

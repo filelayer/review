@@ -179,6 +179,17 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **It says what Filelayer does, not that your app would be safe with it.** Filelayer still takes
   the user, the workspace and the role from your own code, so FR-A04, FR-A05 and FR-P04 have no
   Filelayer line, and neither do the rules about the bucket's own settings.
+- **A coming-soon line is a plan, not a feature.** It quotes Filelayer's ROADMAP.md at one commit
+  and names the release the entry plans. If the plan moves, the line is wrong until this package
+  is updated; until that release is on npm, the finding's fix is the only way to act on it.
+  The plan may cover only part of what the rule asks: FR-U04's entry checks an upload's declared
+  type against its first bytes when it is a type Filelayer can recognise that way, such as PNG,
+  JPEG, PDF or ZIP, and says other declared types are not checked. Nothing yet notices when the planned
+  release is on npm, so the line can still say "planned" after it ships, until this package is
+  updated.
+- **The Managed line is about Filelayer's own buckets.** It says what the hosted service does for the
+  buckets it runs, in the words of a filelayer.dev page, checked against that page by hand before a
+  release. It says nothing about a bucket you run yourself, which the finding is still about.
 
 ## Forms
 

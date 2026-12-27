@@ -4,6 +4,22 @@
 import { readFileSync } from 'node:fs';
 import { RULES, ruleById } from './rules/registry.js';
 import { withFilelayer } from './rules/with-filelayer.js';
+import { comingSoon } from './rules/coming-soon.js';
+import { withManaged } from './rules/with-managed.js';
+
+/**
+ * D194/D195/Managed: what follows the fix for a rule. withFilelayer alone when the rule has it;
+ * otherwise comingSoon and withManaged, in that order, each when it has one, both when both are true (00, 27
+ * December 2026: coming soon is for whoever uses the library, Managed for whoever would use
+ * Managed).
+ */
+export function suggestionFor(id, { withF = withFilelayer, managed = withManaged, soon = comingSoon } = {}) {
+  const w = withF(id);
+  if (w) return { withFilelayer: w };
+  const m = managed(id);
+  const c = soon(id);
+  return { ...(c ? { comingSoon: c } : {}), ...(m ? { withManaged: m } : {}) };
+}
 import { inspectLines } from './url/inspect.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -42,8 +58,8 @@ export function addFinding(report, f) {
     evidence: f.evidence ?? null,
     dependsOn: status === 'suspected' ? (f.dependsOn ?? rule.falsePositives) : null,
     fix: f.fix ?? rule.fix,
-    // D194: only for rules Filelayer solves, and always after the fix above.
-    ...(withFilelayer(rule.id) ? { withFilelayer: withFilelayer(rule.id) } : {}),
+    // D194/D195: only for rules Filelayer solves or plans work on, and always after the fix above.
+    ...suggestionFor(rule.id),
   });
 }
 
@@ -65,6 +81,8 @@ export function renderText(report) {
       if (f.dependsOn) out.push(`    depends on: ${f.dependsOn}`);
       out.push(`    fix: ${f.fix}`);
       if (f.withFilelayer) out.push(`    with Filelayer (optional): ${withFilelayerLine(f.withFilelayer)}`);
+      if (f.comingSoon) out.push(`    coming soon in Filelayer: ${comingSoonLine(f.comingSoon)}`);
+      if (f.withManaged) out.push(`    with Filelayer Managed (optional): ${withManagedLine(f.withManaged)}`);
     }
     out.push('');
   }
@@ -96,6 +114,12 @@ export function renderText(report) {
 
 /** The one-line form of a withFilelayer suggestion, for text, Markdown and SARIF. */
 export const withFilelayerLine = (w) => `${w.text} Install: ${w.install}. Docs: ${w.docs} (also ${w.local}).`;
+
+/** The one-line form of a withManaged suggestion. */
+export const withManagedLine = (m) => `${m.text} Source: ${m.page}`;
+
+/** The one-line form of a comingSoon note. */
+export const comingSoonLine = (c) => `${c.text} Roadmap: ${c.roadmap}`;
 
 export function renderRules() {
   return RULES.map((r) => `${r.id}  ${r.severity.padEnd(6)} ${r.claims.padEnd(9)} ${r.detector.join('+').padEnd(18)} ${r.title}`).join('\n') + '\n';

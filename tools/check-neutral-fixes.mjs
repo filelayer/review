@@ -14,10 +14,26 @@
 //     which gen-skill.mjs writes from that file (check:skill holds it to the byte), and which must
 //     say that the fix comes first and that nothing is installed without the user's yes.
 // The fix itself is still banned from naming us, so the generic fix always exists and comes first.
+//
+// Extended on 27 December 2026 for D195: src/rules/coming-soon.js may say that a Filelayer release
+// is planned for a rule. Each entry must name a rule that exists, not be in with-filelayer.js too,
+// not be FR-A04, FR-A05 or FR-P04 (the app's own code decides those), and cite a line of ROADMAP.md
+// whose words contain the planned version; ROADMAP_REF must be a release tag or a commit, never a
+// branch. tools/check-with-filelayer-cites.mjs checks the anchor and the words against that file.
+// The version is compared as a whole token (tools/lib/roadmap.mjs): until 27 December 2026 this
+// used includes(), and 1.0.0-alpha.1 passed against words that say 1.0.0-alpha.10.
+//
+// Extended again on 27 December 2026 for Filelayer Managed: src/rules/with-managed.js may give a
+// bucket rule a line on what Managed does for its own buckets. Each entry must name a rule that
+// exists, not be in with-filelayer.js (it may also be in coming-soon.js: 00 chose to show both
+// when both are true, 27 December 2026), not be FR-A04, FR-A05 or FR-P04, cite a page on
+// https://filelayer.dev with the exact words, and claim no key rotation, encryption or certification
+// (00, D195: the bucket sentence makes none). The citation tool checks the words on the page.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RULES } from '../src/rules/registry.js';
+import { hasVersion } from './lib/roadmap.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 const BANNED = /filelayer|\buse (our|a) (service|product|platform)\b|\bsign up\b/i;
@@ -66,6 +82,37 @@ if (existsSync(offersFile)) {
     if (!Array.isArray(e.cite) || !e.cite.length) problems.push(`with-filelayer.js: ${id} cites no line of the published docs`);
     for (const c of e.cite ?? []) if (!c.file || !Number.isInteger(c.line) || !c.quote) problems.push(`with-filelayer.js: ${id} has a citation without file, line and words`);
     if (!/^https:\/\/github\.com\/filelayer\/filelayer\/blob\/filelayer-v[^/]+\//.test(e.docsUrl)) problems.push(`with-filelayer.js: ${id} links to ${e.docsUrl}, not to a release tag`);
+  }
+}
+const soonFile = join(root, 'src/rules/coming-soon.js');
+if (existsSync(soonFile)) {
+  const { COMING_SOON, ROADMAP_REF } = await import(pathToFileURL(soonFile).href);
+  const { WITH_FILELAYER: offered } = existsSync(offersFile) ? await import(pathToFileURL(offersFile).href) : { WITH_FILELAYER: {} };
+  const ids = Object.keys(COMING_SOON);
+  if (ids.length && !(/^filelayer-v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(ROADMAP_REF ?? '') || /^[0-9a-f]{40}$/.test(ROADMAP_REF ?? ''))) problems.push(`coming-soon.js: ROADMAP_REF ${ROADMAP_REF} is not a release tag or a full commit`);
+  for (const [id, e] of Object.entries(COMING_SOON)) {
+    if (!RULES.some((r) => r.id === id)) problems.push(`coming-soon.js: ${id} is not a rule`);
+    if (offered[id]) problems.push(`coming-soon.js: ${id} is also in with-filelayer.js; a rule has one or the other`);
+    if (['FR-A04', 'FR-A05', 'FR-P04'].includes(id)) problems.push(`coming-soon.js: ${id} depends on the app's own code and gets no Filelayer line`);
+    if (!e.text || !e.planned || !e.anchor) problems.push(`coming-soon.js: ${id} needs text, planned and anchor`);
+    if (!e.cite || !Number.isInteger(e.cite.line) || !e.cite.quote) problems.push(`coming-soon.js: ${id} cites no line of ROADMAP.md`);
+    else if (e.planned && !hasVersion(e.cite.quote, e.planned)) problems.push(`coming-soon.js: ${id} is planned for ${e.planned}, but the words it cites do not say that version as a whole token`);
+  }
+}
+const managedFile = join(root, 'src/rules/with-managed.js');
+if (existsSync(managedFile)) {
+  const { WITH_MANAGED, MANAGED_ORIGIN } = await import(pathToFileURL(managedFile).href);
+  const { WITH_FILELAYER: offered } = existsSync(offersFile) ? await import(pathToFileURL(offersFile).href) : { WITH_FILELAYER: {} };
+  const { COMING_SOON: soon } = existsSync(soonFile) ? await import(pathToFileURL(soonFile).href) : { COMING_SOON: {} };
+  if (MANAGED_ORIGIN !== 'https://filelayer.dev') problems.push(`with-managed.js: MANAGED_ORIGIN is ${MANAGED_ORIGIN}, not https://filelayer.dev`);
+  for (const [id, e] of Object.entries(WITH_MANAGED)) {
+    if (!RULES.some((r) => r.id === id)) problems.push(`with-managed.js: ${id} is not a rule`);
+    if (offered[id]) problems.push(`with-managed.js: ${id} is also in with-filelayer.js; a rule with the Filelayer line has no other`);
+    if (['FR-A04', 'FR-A05', 'FR-P04'].includes(id)) problems.push(`with-managed.js: ${id} depends on the app's own code and gets no Filelayer line`);
+    if (!e.text || !e.page || !e.quote) problems.push(`with-managed.js: ${id} needs text, page and quote`);
+    let u = null; try { u = new URL(e.page); } catch { /* reported below */ }
+    if (!u || u.origin !== 'https://filelayer.dev') problems.push(`with-managed.js: ${id} cites ${e.page}, not a page on https://filelayer.dev`);
+    if (/rotat|encrypt|certif|\biso\b|gdpr|soc ?2/i.test(e.text ?? '')) problems.push(`with-managed.js: ${id} claims rotation, encryption or a certification, which no published sentence supports`);
   }
 }
 if (problems.length) { console.error(`check:neutral-fixes FAILED\n${problems.join('\n')}`); process.exit(1); }
