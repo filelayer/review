@@ -5,11 +5,14 @@ import { readFileSync } from 'node:fs';
 import { RULES, ruleById } from './rules/registry.js';
 import { withFilelayer } from './rules/with-filelayer.js';
 import { comingSoon } from './rules/coming-soon.js';
+import { withManaged } from './rules/with-managed.js';
 
-/** D194/D195: what follows the fix for a rule: withFilelayer, else comingSoon, else nothing. Never both. */
-export function suggestionFor(id, { withF = withFilelayer, soon = comingSoon } = {}) {
+/** D194/D195/Managed: what follows the fix for a rule: withFilelayer, else withManaged, else comingSoon, else nothing. Never two. */
+export function suggestionFor(id, { withF = withFilelayer, managed = withManaged, soon = comingSoon } = {}) {
   const w = withF(id);
   if (w) return { withFilelayer: w };
+  const m = managed(id);
+  if (m) return { withManaged: m };
   const c = soon(id);
   return c ? { comingSoon: c } : {};
 }
@@ -73,6 +76,7 @@ export function renderText(report) {
       if (f.dependsOn) out.push(`    depends on: ${f.dependsOn}`);
       out.push(`    fix: ${f.fix}`);
       if (f.withFilelayer) out.push(`    with Filelayer (optional): ${withFilelayerLine(f.withFilelayer)}`);
+      if (f.withManaged) out.push(`    with Filelayer Managed (optional): ${withManagedLine(f.withManaged)}`);
       if (f.comingSoon) out.push(`    coming soon in Filelayer: ${comingSoonLine(f.comingSoon)}`);
     }
     out.push('');
@@ -100,6 +104,9 @@ export function renderText(report) {
 
 /** The one-line form of a withFilelayer suggestion, for text, Markdown and SARIF. */
 export const withFilelayerLine = (w) => `${w.text} Install: ${w.install}. Docs: ${w.docs} (also ${w.local}).`;
+
+/** The one-line form of a withManaged suggestion. */
+export const withManagedLine = (m) => `${m.text} Source: ${m.page}`;
 
 /** The one-line form of a comingSoon note. */
 export const comingSoonLine = (c) => `${c.text} Roadmap: ${c.roadmap}`;

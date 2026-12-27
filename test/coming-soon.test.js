@@ -60,7 +60,7 @@ test('SARIF: the rule help says coming soon after Fix, only for that rule', () =
 test('the schema describes comingSoon and forbids it together with withFilelayer', () => {
   const items = SCHEMA.properties.findings.items;
   assert.deepEqual(items.properties.comingSoon.required, ['text', 'planned', 'roadmap']);
-  assert.deepEqual(items.not, { required: ['withFilelayer', 'comingSoon'] });
+  assert.ok(items.allOf.some((x) => JSON.stringify(x) === JSON.stringify({ not: { required: ['withFilelayer', 'comingSoon'] } })));
 });
 
 test('comingSoon() writes "Planned for <version>" from the entry', () => {

@@ -1,6 +1,6 @@
 // JSON, SARIF 2.1.0 and Markdown renderings of a report. Text lives in report.js.
 import { ruleById } from './rules/registry.js';
-import { withFilelayerLine, comingSoonLine } from './report.js';
+import { withFilelayerLine, withManagedLine, comingSoonLine } from './report.js';
 
 export const renderJson = (r) => JSON.stringify(r, null, 2) + '\n';
 
@@ -10,7 +10,7 @@ export const renderJson = (r) => JSON.stringify(r, null, 2) + '\n';
 export const uriPath = (path) => path.split('/').map((s) => encodeURIComponent(s).replace(/%(24|26|2B|2C|3B|3D|40)/g, (m) => decodeURIComponent(m))).join('/');
 
 // The line after Fix comes from the finding itself, as in the text and Markdown reports.
-const helpExtra = (s) => { return s.withFilelayer ? `\nWith Filelayer (optional): ${withFilelayerLine(s.withFilelayer)}` : s.comingSoon ? `\nComing soon in Filelayer: ${comingSoonLine(s.comingSoon)}` : ''; };
+const helpExtra = (s) => { return s.withFilelayer ? `\nWith Filelayer (optional): ${withFilelayerLine(s.withFilelayer)}` : s.withManaged ? `\nWith Filelayer Managed (optional): ${withManagedLine(s.withManaged)}` : s.comingSoon ? `\nComing soon in Filelayer: ${comingSoonLine(s.comingSoon)}` : ''; };
 
 // place, when given: { prefix: the scanned folder from the repository's root, id: the category }.
 export function renderSarif(r, place = {}) {
@@ -48,6 +48,7 @@ export function renderMarkdown(r) {
       if (f.dependsOn) out.push(`  - depends on: ${f.dependsOn}`);
       out.push(`  - fix: ${f.fix}`);
       if (f.withFilelayer) out.push(`  - with Filelayer (optional): ${withFilelayerLine(f.withFilelayer)}`);
+      if (f.withManaged) out.push(`  - with Filelayer Managed (optional): ${withManagedLine(f.withManaged)}`);
       if (f.comingSoon) out.push(`  - coming soon in Filelayer: ${comingSoonLine(f.comingSoon)}`);
     }
     out.push('');

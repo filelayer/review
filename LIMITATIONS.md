@@ -142,6 +142,9 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **It says what Filelayer does, not that your app would be safe with it.** Filelayer still takes
   the user, the workspace and the role from your own code, so FR-A04, FR-A05 and FR-P04 have no
   Filelayer line, and neither do the rules about the bucket's own settings.
+- **The Managed line is about Filelayer's own buckets.** It says what the hosted service does for the
+  buckets it runs, in the words of a filelayer.dev page, checked against that page by hand before a
+  release. It says nothing about a bucket you run yourself, which the finding is still about.
 
 ## Forms
 

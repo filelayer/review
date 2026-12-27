@@ -187,6 +187,14 @@ sentence and the roadmap link as written here. It is not available yet: do not o
 Filelayer for it and do not say more than the sentence.
 
 - None yet.
+
+A few bucket rules are solved by Filelayer Managed, Filelayer's hosted service, for its own
+buckets. For a finding of a rule in this third list you may add one line after its fix, `with
+Filelayer Managed (optional):`, with the sentence and the page as written here. The same rules
+apply: the fix comes first, offer it and do not do it, and say nothing about Managed that the
+sentence does not say.
+
+- None yet.
 <!-- with-filelayer:end -->
 
 ## Step 7. Offer the proof with two real sessions

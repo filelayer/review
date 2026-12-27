@@ -10,10 +10,21 @@
 //
 //   node tools/check-with-filelayer-cites.mjs            # check
 //   node tools/check-with-filelayer-cites.mjs --print    # also print each sentence with its lines
+//   node tools/check-with-filelayer-cites.mjs --tag filelayer-v1.0.0-alpha.6
+//       # check the same words against another tag, and print where each quote is there now, so
+//       # the citations can be redone in one commit the day that release is on npm
+//
+// Filelayer Managed (src/rules/with-managed.js): each entry's page is downloaded and its text,
+// without tags and with spaces collapsed, must contain the quoted words.
 import { WITH_FILELAYER, FILELAYER_DOCS_TAG } from '../src/rules/with-filelayer.js';
 import { COMING_SOON, ROADMAP_REF } from '../src/rules/coming-soon.js';
+import { WITH_MANAGED } from '../src/rules/with-managed.js';
 
-const raw = (file) => `https://raw.githubusercontent.com/filelayer/filelayer/${FILELAYER_DOCS_TAG}/packages/a1/${file}`;
+const tagArg = process.argv.indexOf('--tag');
+const TAG = tagArg > 0 ? process.argv[tagArg + 1] : FILELAYER_DOCS_TAG;
+if (!/^filelayer-v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(TAG ?? '')) { console.error(`--tag ${TAG} is not a release tag`); process.exit(2); }
+const moved = TAG !== FILELAYER_DOCS_TAG;
+const raw = (file) => `https://raw.githubusercontent.com/filelayer/filelayer/${TAG}/packages/a1/${file}`;
 const slug = (h) => h.replace(/^#+\s*/, '').trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-');
 const print = process.argv.includes('--print');
 
@@ -35,8 +46,12 @@ try {
     if (print) console.log(`\n${id}: ${e.text}\n  docs: ${e.docsUrl}`);
     for (const c of e.cite) {
       cites++;
-      const l = (await lines(c.file))[c.line - 1] ?? '';
-      if (!l.includes(c.quote)) problems.push(`${id}: ${c.file}:${c.line} does not contain "${c.quote}"\n    the line is: ${l}`);
+      const all = await lines(c.file);
+      const l = all[c.line - 1] ?? '';
+      if (!l.includes(c.quote)) {
+        const now = all.flatMap((x, i) => (x.includes(c.quote) ? [i + 1] : []));
+        problems.push(`${id}: ${c.file}:${c.line} does not contain "${c.quote}"${moved ? `; at ${TAG} it is on ${now.length ? `line ${now.join(', ')}` : 'no line: rewrite or drop the sentence'}` : `\n    the line is: ${l}`}`);
+      }
       if (print) console.log(`  ${c.file}:${c.line}  ${l.trim()}`);
     }
     const anchors = (await lines(e.doc[0])).filter((l) => /^#{1,6} /.test(l)).map(slug);
@@ -57,6 +72,15 @@ try {
       if (print) console.log(`\n${id} (coming soon): ${e.text} Planned for ${e.planned}.\n  ROADMAP.md:${e.cite.line}  ${l.trim()}`);
     }
   }
+  // Filelayer Managed: the words must be on the published page.
+  for (const [id, e] of Object.entries(WITH_MANAGED)) {
+    cites++;
+    const res = await fetch(e.page);
+    if (!res.ok) throw new Error(`${e.page}: HTTP ${res.status}`);
+    const text = (await res.text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/\s+/g, ' ');
+    if (!text.includes(e.quote.replace(/\s+/g, ' '))) problems.push(`${id} (Managed): ${e.page} does not contain "${e.quote}"`);
+    if (print) console.log(`\n${id} (Managed): ${e.text}\n  ${e.page}: "${e.quote}"`);
+  }
 } catch (err) {
   console.error(`check:with-filelayer-cites UNVERIFIED: ${err.message}`);
   process.exit(2);
@@ -67,13 +91,13 @@ try {
   const res = await fetch('https://registry.npmjs.org/filelayer');
   next = res.ok ? (await res.json())['dist-tags']?.next ?? null : null;
 } catch { next = null; }
-const tagVersion = FILELAYER_DOCS_TAG.replace(/^filelayer-v/, '');
+const tagVersion = TAG.replace(/^filelayer-v/, '');
 
 if (problems.length) {
-  console.error(`check:with-filelayer-cites FAILED (${FILELAYER_DOCS_TAG}):\n  ${problems.join('\n  ')}`);
+  console.error(`check:with-filelayer-cites FAILED (${TAG}):\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`check:with-filelayer-cites ok: ${Object.keys(WITH_FILELAYER).length} entries and ${Object.keys(COMING_SOON).length} coming soon, ${cites} citations, all on their lines (${FILELAYER_DOCS_TAG}${Object.keys(COMING_SOON).length ? `; ROADMAP.md at ${ROADMAP_REF}` : ''})`);
+console.log(`check:with-filelayer-cites ok: ${Object.keys(WITH_FILELAYER).length} entries and ${Object.keys(COMING_SOON).length} coming soon and ${Object.keys(WITH_MANAGED).length} Managed, ${cites} citations, all on their lines (${TAG}${Object.keys(COMING_SOON).length ? `; ROADMAP.md at ${ROADMAP_REF}` : ''})`);
 if (next === null) { console.log('npm next: UNVERIFIED (registry not reached)'); process.exit(2); }
 if (next !== tagVersion) { console.error(`npm next is ${next}, the citations are from ${tagVersion}: redo them against filelayer-v${next}`); process.exit(1); }
 console.log(`npm next is ${next}, the same version`);

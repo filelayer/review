@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { RULES } from '../src/rules/registry.js';
 import { withFilelayer } from '../src/rules/with-filelayer.js';
-import { withFilelayerLine, comingSoonLine } from '../src/report.js';
+import { withFilelayerLine, withManagedLine, comingSoonLine } from '../src/report.js';
+import { withManaged } from '../src/rules/with-managed.js';
 import { comingSoon } from '../src/rules/coming-soon.js';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -18,8 +19,11 @@ export function renderSkill() {
     .map((r) => `- **${r.id}**: ${withFilelayerLine(withFilelayer(r.id))}`);
   const soon = RULES.filter((r) => comingSoon(r.id))
     .map((r) => `- **${r.id}**: ${comingSoonLine(comingSoon(r.id))}`);
+  const managed = RULES.filter((r) => withManaged(r.id))
+    .map((r) => `- **${r.id}**: ${withManagedLine(withManaged(r.id))}`);
   return tpl.replace('{{RULES_SKILL}}', rows.join('\n')).replace('{{WITH_FILELAYER}}', offers.join('\n'))
-    .replace('{{COMING_SOON}}', soon.length ? soon.join('\n') : '- None yet.');
+    .replace('{{COMING_SOON}}', soon.length ? soon.join('\n') : '- None yet.')
+    .replace('{{WITH_MANAGED}}', managed.length ? managed.join('\n') : '- None yet.');
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
   const text = renderSkill();

@@ -20,6 +20,12 @@
 // not be FR-A04, FR-A05 or FR-P04 (the app's own code decides those), and cite a line of ROADMAP.md
 // whose words contain the planned version; ROADMAP_REF must be a release tag or a commit, never a
 // branch. tools/check-with-filelayer-cites.mjs checks the anchor and the words against that file.
+//
+// Extended again on 27 December 2026 for Filelayer Managed: src/rules/with-managed.js may give a
+// bucket rule a line on what Managed does for its own buckets. Each entry must name a rule that
+// exists, be in neither of the two other lists, not be FR-A04, FR-A05 or FR-P04, cite a page on
+// https://filelayer.dev with the exact words, and claim no key rotation, encryption or certification
+// (00, D195: the bucket sentence makes none). The citation tool checks the words on the page.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -80,6 +86,22 @@ if (existsSync(soonFile)) {
     if (!e.text || !e.planned || !e.anchor) problems.push(`coming-soon.js: ${id} needs text, planned and anchor`);
     if (!e.cite || !Number.isInteger(e.cite.line) || !e.cite.quote) problems.push(`coming-soon.js: ${id} cites no line of ROADMAP.md`);
     else if (e.planned && !e.cite.quote.includes(e.planned)) problems.push(`coming-soon.js: ${id} is planned for ${e.planned}, but the words it cites do not say that version`);
+  }
+}
+const managedFile = join(root, 'src/rules/with-managed.js');
+if (existsSync(managedFile)) {
+  const { WITH_MANAGED, MANAGED_ORIGIN } = await import(pathToFileURL(managedFile).href);
+  const { WITH_FILELAYER: offered } = existsSync(offersFile) ? await import(pathToFileURL(offersFile).href) : { WITH_FILELAYER: {} };
+  const { COMING_SOON: soon } = existsSync(soonFile) ? await import(pathToFileURL(soonFile).href) : { COMING_SOON: {} };
+  if (MANAGED_ORIGIN !== 'https://filelayer.dev') problems.push(`with-managed.js: MANAGED_ORIGIN is ${MANAGED_ORIGIN}, not https://filelayer.dev`);
+  for (const [id, e] of Object.entries(WITH_MANAGED)) {
+    if (!RULES.some((r) => r.id === id)) problems.push(`with-managed.js: ${id} is not a rule`);
+    if (offered[id] || soon[id]) problems.push(`with-managed.js: ${id} is also in with-filelayer.js or coming-soon.js; a rule has one line at most`);
+    if (['FR-A04', 'FR-A05', 'FR-P04'].includes(id)) problems.push(`with-managed.js: ${id} depends on the app's own code and gets no Filelayer line`);
+    if (!e.text || !e.page || !e.quote) problems.push(`with-managed.js: ${id} needs text, page and quote`);
+    let u = null; try { u = new URL(e.page); } catch { /* reported below */ }
+    if (!u || u.origin !== 'https://filelayer.dev') problems.push(`with-managed.js: ${id} cites ${e.page}, not a page on https://filelayer.dev`);
+    if (/rotat|encrypt|certif|\biso\b|gdpr|soc ?2/i.test(e.text ?? '')) problems.push(`with-managed.js: ${id} claims rotation, encryption or a certification, which no published sentence supports`);
   }
 }
 if (problems.length) { console.error(`check:neutral-fixes FAILED\n${problems.join('\n')}`); process.exit(1); }
