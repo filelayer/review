@@ -15,6 +15,7 @@ import { storage } from './storage/index.js';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ruleById } from './rules/registry.js';
+import { skillNames, readSkill, SKILL_INFO } from './skills.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const HELP = `${pkg.name} ${pkg.version}
@@ -149,15 +150,13 @@ async function runUrl(args, io) {
   return 0;
 }
 
-const SKILL_NAMES = ['file-review', 'user-files'];
-const SKILL_ASK = { 'file-review': 'Ask your coding agent to "review file security" or "run the file-review skill".', 'user-files': 'Ask your coding agent to "add file uploads" or "use the user-files skill" when it builds file features.' };
-
 function runSkill(args, io) {
+  const SKILL_NAMES = skillNames();
   const [sub, ...more] = args;
   const name = SKILL_NAMES.includes(more[0]) ? more[0] : 'file-review';
   const rest = more[0] === name ? more.slice(1) : more;
   if (more[0] && !more[0].startsWith('-') && !SKILL_NAMES.includes(more[0])) throw new UsageError(`unknown skill ${more[0]}: ${SKILL_NAMES.join(' or ')}`);
-  const skill = readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+  const skill = readSkill(name);
   if (sub === 'print') { if (rest.length) throw new UsageError(`unknown option ${rest[0]}`); io.out.write(skill); return 0; }
   if (sub !== 'install') throw new UsageError('skill needs print or install');
   let dir = `.claude/skills/${name}`; let force = false;
@@ -170,7 +169,7 @@ function runSkill(args, io) {
   if (existsSync(target) && !force) throw new UsageError(`${target} already exists; use --force to replace it`);
   mkdirSync(resolve(dir), { recursive: true });
   writeFileSync(target, skill);
-  io.out.write(`wrote ${target}\n${SKILL_ASK[name]}\n`);
+  io.out.write(`wrote ${target}\n${SKILL_INFO[name]?.ask ?? `Ask your coding agent to use the ${name} skill.`}\n`);
   return 0;
 }
 

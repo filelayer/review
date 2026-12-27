@@ -7,8 +7,11 @@
 import { balanced } from './text.js';
 
 // A name that says whose a row or an object is. Compared with underscores removed, lower case, so
-// owner_id, ownerId, "OwnerID" and workspace_uuid all match.
-const OWNER = /(user|owner|uploader|uploadedby|createdby|author|creator|account|workspace|tenant|org|organization|organisation|team|company|customer|member|project|profile|space|group)s?(id|uuid|key|ref)?$/;
+// owner_id, ownerId, "OwnerID" and workspace_uuid all match. The owner word starts the name (or
+// uploaded_by, created_by, owned_by does, as in created_by_user_id), so storage_account or namespace, which
+// end in one, do not count (06 on PR 2, O2).
+const WHO = '(?:user|owner|uploader|author|creator|account|workspace|tenant|org|organization|organisation|team|company|customer|member|project|profile|space|group)';
+const OWNER = new RegExp(`^(?:(?:uploaded|created|owned)by${WHO}*|${WHO}+)s?(?:id|uuid|key|ref)?$`);
 export const ownerName = (name) => OWNER.test(String(name).replace(/[_"`'\s-]/g, '').toLowerCase());
 // The same words anywhere in an expression (a filter, a key template).
 const OWNER_WORD = /(?<![a-z])(user|owner|uploader|author|creator|account|workspace|tenant|org(?:anization|anisation)?|team|company|customer|member|project|profile|space|group|session|auth|actor|principal|viewer|me|scope)(?![a-z])/i;
@@ -18,6 +21,9 @@ export const mentionsOwner = (expr) => OWNER_WORD.test(String(expr).replace(/([a
 const FILE_TABLE = /^(?:[a-z]+_)?(files?|attachments?|uploads?|documents?|media|assets?|blobs?)$/;
 const tableWord = (name) => String(name).replace(/([a-z])([A-Z])/g, '$1_$2').replace(/["`']/g, '').toLowerCase().split('.').pop();
 export const fileTable = (name) => FILE_TABLE.test(tableWord(name));
+/** The name a table is known by across files: like tableWord, but with its schema, so app.files and
+ *  other.files stay apart; public, the default schema, is dropped, so public.files is files. */
+export const tableKey = (name) => String(name).replace(/([a-z])([A-Z])/g, '$1_$2').replace(/["`'\s]/g, '').toLowerCase().replace(/^public\./, '');
 // A column that points at stored bytes, so the table really is a table of files.
 const STORED = /(storagekey|objectkey|s3key|bucketkey|blobkey|key|path|filepath|storagepath|url|fileurl|bucket|mimetype|contenttype|size|bytes|filesize|sizebytes)$/;
 const storedName = (name) => STORED.test(String(name).replace(/[_"`'\s-]/g, '').toLowerCase());
@@ -42,14 +48,16 @@ function topLevel(body, byNewline = false) {
 const table = (kind, name, at, columns, extra = []) => {
   const names = columns.filter(Boolean);
   if (!fileTable(name) || !names.some(storedName) || names.some(ownerName) || extra.some(Boolean)) return [];
-  return [{ at, name: tableWord(name), evidence: `${kind} ${name} has ${names.filter(storedName).slice(0, 3).join(', ')} and no column for its owner or workspace` }];
+  return [{ at, name: tableKey(name), evidence: `${kind} ${name} has ${names.filter(storedName).slice(0, 3).join(', ')} and no column for its owner or workspace` }];
 };
 
-/** FR-O01 in SQL: CREATE TABLE of files with no owner column. Ownership added later in the same
- *  project (ALTER TABLE ... ADD) is looked for by the caller across every SQL file: see addedOwners. */
+const CREATE = /\bcreate\s+(?:(?:global\s+|local\s+)?(?:temporary|temp)\s+|unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)\s*\(/gi;
+
+/** FR-O01 in SQL: CREATE TABLE of files with no owner column. Ownership added or dropped later in
+ *  the project (ALTER TABLE) is looked for by the caller across every SQL file: see ownerEvents. */
 export function sqlFileTables(t) {
   const out = [];
-  for (const m of t.matchAll(/\bcreate\s+(?:(?:global\s+|local\s+)?(?:temporary|temp)\s+|unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)\s*\(/gi)) {
+  for (const m of t.matchAll(CREATE)) {
     const body = balanced(t, m.index + m[0].length - 1);
     const cols = topLevel(body).map(({ text }) => text.trim())
       .filter((c) => !/^(constraint|primary|unique|foreign|check|exclude|like)\b/i.test(c))
@@ -61,13 +69,35 @@ export function sqlFileTables(t) {
   return out;
 }
 
-/** Tables given an owner column by ALTER TABLE ... ADD [COLUMN] in this SQL text. */
-export function addedOwners(t) {
-  const out = new Set();
-  for (const m of t.matchAll(/\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)([^;]*)/gi)) {
-    for (const a of m[2].matchAll(/\badd\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?("[^"]+"|[\w$]+)/gi)) if (ownerName(a[1])) out.add(tableWord(m[1]));
+/** What this SQL text does to the owner columns of tables, in the order it does it: a CREATE TABLE of
+ *  files (its owner columns, by name or by a REFERENCES to a users or workspaces table), and ALTER
+ *  TABLE ... ADD, DROP or RENAME of a column. The caller replays them across the project's SQL files
+ *  in path order, so a later DROP COLUMN of the owner counts (06 on PR 2, O3). */
+const COLUMN = '("[^"]+"|[\\w$]+)';
+const colKey = (c) => String(c).replace(/"/g, '').toLowerCase();
+export function ownerEvents(t) {
+  const out = [];
+  for (const m of t.matchAll(CREATE)) {
+    if (!fileTable(m[1])) continue;
+    const parts = topLevel(balanced(t, m.index + m[0].length - 1)).map(({ text }) => text.trim())
+      .filter((c) => !/^(constraint|primary|unique|foreign|check|exclude|like)\b/i.test(c));
+    const cols = parts.map((c) => (/^("[^"]+"|[\w$]+)/.exec(c) ?? [])[1]).filter(Boolean);
+    if (!cols.some(storedName)) continue;
+    const owners = parts.filter((c) => { const name = (/^("[^"]+"|[\w$]+)/.exec(c) ?? [])[1]; const ref = /\breferences\s+((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)/i.exec(c)?.[1]; return name && (ownerName(name) || (ref && ownerName(tableWord(ref).replace(/s$/, '')))); })
+      .map((c) => colKey(/^("[^"]+"|[\w$]+)/.exec(c)[1]));
+    out.push({ at: m.index, table: tableKey(m[1]), kind: 'create', owners });
   }
-  return out;
+  for (const m of t.matchAll(/\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)([^;]*)/gi)) {
+    const table = tableKey(m[1]); const from = m.index + m[0].length - m[2].length;
+    const actions = new RegExp(`\\b(?:add\\s+(?:column\\s+)?(?:if\\s+not\\s+exists\\s+)?(?!constraint\\b)${COLUMN}|drop\\s+(?:column\\s+)?(?:if\\s+exists\\s+)?(?!constraint\\b|default\\b|not\\b|expression\\b|identity\\b)${COLUMN}|rename\\s+(?:column\\s+)?${COLUMN}\\s+to\\s+${COLUMN})`, 'gi');
+    for (const a of m[2].matchAll(actions)) {
+      const at = from + a.index;
+      if (a[1]) { if (ownerName(a[1])) out.push({ at, table, kind: 'add', column: colKey(a[1]) }); }
+      else if (a[2]) out.push({ at, table, kind: 'drop', column: colKey(a[2]) });
+      else { out.push({ at, table, kind: 'drop', column: colKey(a[3]) }); if (ownerName(a[4])) out.push({ at, table, kind: 'add', column: colKey(a[4]) }); }
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
 }
 
 /** FR-O01 in a Prisma schema: a model of files with no owner field, by name or by relation type. */
@@ -84,14 +114,15 @@ export function prismaFileModels(t) {
   return out;
 }
 
-/** FR-O01 in Drizzle: pgTable/mysqlTable/sqliteTable('files', { ... }) with no owner column. */
+/** FR-O01 in Drizzle: pgTable/mysqlTable/sqliteTable('files', { ... }) with no owner column, or the
+ *  callback form pgTable('files', (t) => ({ ... })) of drizzle-orm 0.36 and later. */
 export function drizzleFileTables(t) {
   const out = [];
-  for (const m of t.matchAll(/\b(?:pg|mysql|sqlite)Table\s*\(\s*(['"`])([\w.]+)\1\s*,\s*\{/g)) {
+  for (const m of t.matchAll(/\b(?:pg|mysql|sqlite)Table\s*\(\s*(['"`])([\w.]+)\1\s*,\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*\(\s*)?\{/g)) {
     const body = balanced(t, m.index + m[0].length - 1);
     const cols = topLevel(body).flatMap(({ text }) => {
       const key = /^\s*(['"]?)(\w+)\1\s*:/.exec(text)?.[2];
-      const col = /:\s*\w+\s*\(\s*['"`]([\w]+)['"`]/.exec(text)?.[1];
+      const col = /:\s*(?:\w+\s*\.\s*)?\w+\s*\(\s*['"`]([\w]+)['"`]/.exec(text)?.[1];
       return [key, col];
     });
     const refs = topLevel(body).map(({ text }) => /\.references\(\s*\(\)\s*=>\s*(\w+)\s*\./.exec(text)?.[1]).map((r) => r && ownerName(r.replace(/s$/, '')));
@@ -127,7 +158,9 @@ const NAME_ONLY = /\b(?:file|upload|f|body|req\.body|input|data)\??\.(?:name|ori
 function judgeKey(v, at, call) {
   const p = keyParts(v);
   if (!p || !p.exprs.length) return [];
-  if (mentionsOwner(p.lit) || p.exprs.some(mentionsOwner)) return [];
+  // Only an expression counts: a word in the literal part (user-uploads/) is the same for every
+  // user, so it says nothing of whose the object is (06 on PR 2, O2).
+  if (p.exprs.some(mentionsOwner)) return [];
   const named = p.exprs.some((e) => NAME_ONLY.test(e)); const random = p.exprs.some((e) => RANDOM.test(e));
   const tail = named && !random ? ': built from the file name alone, so two users who upload the same name write the same object' : '';
   return [{ at, evidence: `${call} key ${v.replace(/\s+/g, ' ').slice(0, 80)} has no owner or workspace in it${tail}` }];
@@ -161,10 +194,13 @@ export function unscopedListings(t) {
   for (const m of t.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\.\s*(findMany|count|aggregate|groupBy)\s*\(/g)) {
     if (!fileTable(m[2])) continue;
     const args = balanced(t, m.index + m[0].length - 1);
-    const where = /\bwhere\s*:/.exec(args);
-    if (where && mentionsOwner(args.slice(where.index))) continue;
-    if (!where && /^\s*\w+\s*$/.test(args)) continue; // findMany(query): built elsewhere
-    out.push({ at: m.index, evidence: `${m[1]}.${m[2]}.${m[3]}(${where ? 'where without an owner or workspace' : ''}) lists files with no owner or workspace in its filter` });
+    // Only the where of the call's own object: an include, an orderBy or a select that names a user
+    // says nothing of which rows are listed (06 on PR 2, O2).
+    const obj = /^\s*\{/.exec(args) ? balanced(args, args.indexOf('{')) : '';
+    const where = topLevel(obj).map(({ text }) => /^\s*where\s*:([\s\S]*)$/.exec(text)?.[1]).find((v) => v !== undefined);
+    if (where !== undefined && mentionsOwner(where)) continue;
+    if (where === undefined && /^\s*\w+\s*$/.test(args)) continue; // findMany(query): built elsewhere
+    out.push({ at: m.index, evidence: `${m[1]}.${m[2]}.${m[3]}(${where !== undefined ? 'where without an owner or workspace' : ''}) lists files with no owner or workspace in its filter` });
   }
   // Drizzle: db.select(...).from(files) with no .where(...) naming an owner, up to the end of the statement.
   for (const m of t.matchAll(/\.from\(\s*(\w+)\s*\)/g)) {
@@ -173,7 +209,7 @@ export function unscopedListings(t) {
     if (!/\bselect(Distinct)?\s*\(/.test(before)) continue;
     const rest = t.slice(m.index, m.index + 600).split(/;|\n\s*\n/)[0];
     const where = /\.where\s*\(/.exec(rest);
-    if (where && mentionsOwner(rest.slice(where.index))) continue;
+    if (where && mentionsOwner(balanced(rest, where.index + where[0].length - 1))) continue;
     out.push({ at: m.index, evidence: `select from ${m[1]}${where ? ' where without an owner or workspace' : ' with no where'} lists files with no owner or workspace in its filter` });
   }
   return out;

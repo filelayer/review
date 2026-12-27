@@ -71,3 +71,24 @@ test('MCP lists both prompts and serves user-files; an unknown or inherited name
     assert.equal(r.error.code, -32602, name);
   }
 });
+
+// 06 on PR 2, O1: the skill taught keys like files/<random id>, and FR-O02 flags exactly that. The
+// skill now asks for the key FR-O02's fix asks for, and that key passes FR-O02.
+test('the skill asks for the storage key FR-O02 asks for, and that key passes FR-O02', async () => {
+  const { ruleById } = await import('../src/rules/registry.js');
+  const { uploadKeys } = await import('../src/scan/ownership.js');
+  const step2 = SKILL.slice(SKILL.indexOf('## Step 2.'), SKILL.indexOf('## Step 3.'));
+  assert.match(step2, /A storage key starts with the workspace \(or tenant\) id and ends with such a random id/);
+  assert.match(step2, /The owner stays in the file's row\./);
+  assert.doesNotMatch(SKILL, /storage keys are random/i, 'a random key alone is what FR-O02 flags');
+  assert.match(ruleById('FR-O02').fix, /^Start every key with the workspace \(or tenant\) id and end it with a random id the server chooses/);
+  const key = (k) => uploadKeys(`await s3.send(new PutObjectCommand({ Bucket: b, Key: \`${k}\`, Body: x }));`).length;
+  assert.equal(key('${workspaceId}/${randomUUID()}'), 0, 'the key the skill describes');
+  assert.equal(key('files/${randomUUID()}'), 1, 'the key the skill used to describe');
+});
+
+// 06 on PR 2, suggestion: the upload URL is signed for the declared type too, not only the size.
+test('Step 3 signs the size and the declared type into the upload URL', () => {
+  const step3 = SKILL.slice(SKILL.indexOf('## Step 3.'), SKILL.indexOf('## Step 4.')).replace(/\s+/g, ' ');
+  assert.match(step3, /Sign the size and the declared type into it \(a signed `Content-Length` and `Content-Type` on a presigned PUT, or a `content-length-range` condition and a `Content-Type` condition on a presigned POST\)/);
+});

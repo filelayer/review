@@ -50,7 +50,7 @@ test('every category a rule uses has a name in CATEGORIES', async () => {
 
 // 08, 27 December 2026: one criterion for random ids across review, the one crypto.randomUUID meets.
 test('every text that asks for random bits asks for the same number, 122', () => {
-  const texts = [JSON.stringify(RULES), readFileSync(new URL('../tools/templates/user-files.SKILL.template.md', import.meta.url), 'utf8'), readFileSync(new URL('../tools/templates/SKILL.template.md', import.meta.url), 'utf8')];
+  const texts = [JSON.stringify(RULES), readFileSync(new URL('../tools/templates/user-files.SKILL.template.md', import.meta.url), 'utf8'), readFileSync(new URL('../tools/templates/file-review.SKILL.template.md', import.meta.url), 'utf8')];
   const said = texts.flatMap((t) => [...t.matchAll(/(\d+)\s+(?:random\s+)?bits/g)].map((m) => m[1]));
   assert.ok(said.length >= 3);
   assert.deepEqual([...new Set(said)], ['122']);

@@ -42,16 +42,20 @@ goes wrong without it.
 - Every read, list, download, share, replace and delete checks that the caller may act on that
   file, in that workspace, on every request. A query that lists files always filters by workspace.
 - When a membership or role lookup finds nothing, deny. Never fall back to a default role.
-- File ids and storage keys are random (a cryptographic source, at least 122 random bits, as
-  crypto.randomUUID gives), and the server chooses them. A guessable id is not a check, but a random one does not replace the check.
+- File ids are random (a cryptographic source, at least 122 random bits, as crypto.randomUUID
+  gives), and the server chooses them. A guessable id is not a check, but a random one does not
+  replace the check.
+- A storage key starts with the workspace (or tenant) id and ends with such a random id, for
+  example `<workspace id>/<random id>`. The owner stays in the file's row.
 - Without this: one user reads or deletes another workspace's files by changing an id.
 
 ## Step 3. Uploads
 
-- The server creates the file record first, chooses the key, and then lets the browser upload
-  straight to storage with a signed upload URL that lives for minutes. Sign the size into it
-  (a signed `Content-Length` on a presigned PUT, or a `content-length-range` condition on a
-  presigned POST), and refuse sizes over the app's limit.
+- The server creates the file record first, chooses the key (Step 2), and then lets the browser
+  upload straight to storage with a signed upload URL that lives for minutes. Sign the size and the
+  declared type into it (a signed `Content-Length` and `Content-Type` on a presigned PUT, or a
+  `content-length-range` condition and a `Content-Type` condition on a presigned POST), and refuse
+  sizes over the app's limit.
 - Check the declared type against an allow-list. If the app serves files back inline, also check
   the first bytes against the declared type, or never serve them inline (Step 4).
 - Mark the upload complete only after the server confirms the object exists. Clean up uploads that

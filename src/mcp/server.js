@@ -10,13 +10,11 @@ import { requireFolder } from '../folder.js';
 import { prove, loadConfig } from '../prove/index.js';
 import { RULES, ruleById } from '../rules/registry.js';
 import { withFilelayer } from '../rules/with-filelayer.js';
+import { skillNames, readSkill, SKILL_INFO } from '../skills.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-const SKILL = (name = 'file-review') => readFileSync(new URL(`../../skills/${name}/SKILL.md`, import.meta.url), 'utf8');
-const PROMPTS = {
-  'file-review': { title: 'File review', description: 'Review how this app handles its users\' files and report who can read, change or delete files that are not theirs.' },
-  'user-files': { title: 'User files', description: 'Design or build how this app stores, serves, shares and deletes its users\' files.' },
-};
+// One prompt per skill in skills/ (see src/skills.js), described from the one table there.
+const prompts = () => skillNames().map((name) => ({ name, title: SKILL_INFO[name]?.title ?? name, description: SKILL_INFO[name]?.description ?? `The ${name} Agent Skill.` }));
 
 // Paths given by the agent must stay inside the folder the server was started in (finding T3-3).
 function inside(root, p, file = false) {
@@ -48,10 +46,12 @@ export async function handle(msg, options = {}) {
     case 'notifications/initialized': return null;
     case 'ping': return reply({});
     case 'tools/list': return reply({ tools: TOOLS });
-    case 'prompts/list': return reply({ prompts: Object.entries(PROMPTS).map(([name, p]) => ({ name, description: p.description })) });
-    case 'prompts/get':
-      if (!Object.hasOwn(PROMPTS, params.name)) return fail(-32602, `unknown prompt ${params.name}`);
-      return reply({ description: PROMPTS[params.name].title, messages: [{ role: 'user', content: { type: 'text', text: SKILL(params.name) } }] });
+    case 'prompts/list': return reply({ prompts: prompts().map(({ name, description }) => ({ name, description })) });
+    case 'prompts/get': {
+      const p = prompts().find((x) => x.name === params.name);
+      if (!p) return fail(-32602, `unknown prompt ${params.name}`);
+      return reply({ description: p.title, messages: [{ role: 'user', content: { type: 'text', text: readSkill(p.name) } }] });
+    }
     case 'tools/call': {
       const a = params.arguments ?? {};
       try {
