@@ -25,6 +25,12 @@ content types served inline. Made by Filelayer, Apache-2.0.
   content type and disposition it asks the storage to answer with. In the JSON report, `urls`, in
   the schema. Offline as before; the path, the access key id, the account in a credential and a
   file name in a disposition are never shown.
+  Every value copied from the URL passes a short list of allowed characters and a length cap, or is
+  shown as "(unrecognised)", so a URL cannot write a line of its own into the report. Signature and
+  token names split by a tab or a line break are still removed before reading; an impossible date or
+  an Azure time without Z is not read as a date; a Signature Version 4 URL that asks for more than 7
+  days is said to be not valid; an algorithm Google does not document is "(unrecognised)", and a
+  Google Cloud Storage URL with an S3-style signature is named as such.
 - After the fix, a finding of a rule that Filelayer solves has an optional line on how Filelayer
   solves it: in the text and Markdown reports (`with Filelayer (optional):`), in the JSON report
   and over MCP (`withFilelayer`: the sentence, `npm install filelayer@next`, a link to the docs of
@@ -36,10 +42,14 @@ content types served inline. Made by Filelayer, Apache-2.0.
   headers, no credentials and no exposed header but ETag. That rule is what signed uploads from a
   browser need, and it is now shown as information instead of FR-C01. FR-C01 stays high for any
   other rule open to any origin with a write method: HEAD, GET, POST or DELETE beside PUT,
-  AllowedHeaders `"*"`, credentials, or an exposed header other than ETag. `scan` reads both in
+  a header with `*` anywhere in it (such as `x-amz-*`), credentials, an exposed header other than
+  ETag, another rule open to any origin that allows GET, HEAD or any other method, or a field the
+  reader cannot read as a literal list of names (a Terraform variable, a YAML scalar or alias, a
+  JSON string): what cannot be read is never taken for a closed list. The FR-C03 finding names the
+  allowed headers. `scan` reads both in
   Terraform, JSON and YAML (CloudFormation's `ExposedHeaders` included), and the storage check reads
   both from the bucket configuration or, without one, from several preflights, each OPTIONS only.
-  In 0.2.1 every rule open to any origin with PUT, POST or DELETE was FR-C01. 34 rules.
+  In 0.2.1 every rule open to any origin with PUT, POST or DELETE was FR-C01.
 - The bucket check on Cloudflare R2 no longer lists FR-C01 as not checked when its R2 CORS check did
   check it, and says each reason for a rule once. In 0.2.1 an R2 report gave FR-C01 under both
   "Checked" and "Not checked", and FR-B04 twice with the same reason.

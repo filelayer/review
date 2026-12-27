@@ -182,3 +182,16 @@ test('an epoch Date cannot hold is not a date, and does not throw', () => {
   assert.doesNotThrow(() => outputs(urls));
   assert.equal(inspectUrl(urls[0], { now }).expiresAt, null);
 });
+
+// A V4 URL above 7 days is refused by the storage: the URL check says it is not valid, and does not
+// report it as long-lived (FR-U01), the same as the inspector (06 on PR 2, after I5).
+test('url -: a Signature Version 4 or GCS V4 URL above 604800 seconds is not valid, not FR-U01', () => {
+  for (const u of [
+    'https://b.s3.amazonaws.com/k?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=ASIAABCDEFGHIJKLMNOP%2F20261217%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261217T100000Z&X-Amz-Expires=31536000&X-Amz-SignedHeaders=host&X-Amz-Signature=S',
+    'https://storage.googleapis.com/b/k?X-Goog-Algorithm=GOOG4-HMAC-SHA256&X-Goog-Credential=GOOGABC%2F20261217%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261217T100000Z&X-Goog-Expires=31536000&X-Goog-SignedHeaders=host&X-Goog-Signature=S',
+  ]) {
+    const r = analyzeUrls([u], { now });
+    assert.ok(!r.findings.some((f) => f.rule === 'FR-U01'), u);
+    assert.match(renderText(r), /so the URL is not valid/);
+  }
+});

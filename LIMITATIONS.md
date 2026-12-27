@@ -40,7 +40,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   configuration has no credentials field, so credentials are seen only by the storage check's
   preflight; and a preflight cannot show exposed headers, so a bucket checked only by preflight is
   FR-C03 when its other conditions hold, and the finding says that ExposeHeaders was not verified
-  and how to check it: read the bucket's CORS configuration.
+  and how to check it: read the bucket's CORS configuration. The preflight asks about one header of
+  its own, so it cannot see an allowed-header pattern such as `x-amz-*`; reading the configuration
+  does. FR-C03 is low, so `--fail-on low` exits 1 on it, though it is information; the default, `high`, does not. Not read yet:
+  an origin such as `https://*`, methods `["*"]`, Terraform's `cloudflare_r2_bucket_cors` and
+  `dynamic "cors_rule"`, and wrangler's CORS file.
 - **FR-A04, FR-T01, FR-U04 and FR-C02 look for the check in the route and in what it uses.** A
   membership test, an attachment header or an allow-list counts when it is in the same function or
   route, in a function or constant of the same file that it names, or (FR-A04, FR-T01 and FR-U04)

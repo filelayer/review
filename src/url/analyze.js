@@ -52,9 +52,10 @@ export const URL_CHECKS = [
       const signedAt = parseAmzDate(p.get('x-goog-date'));
       const exp = Number(p.get('x-goog-expires'));
       if (!signedAt || !Number.isInteger(exp) || exp <= 0) { ctx.notChecked('lifetime', 'X-Goog-Date or X-Goog-Expires is missing or malformed'); return; }
+      // Above the V4 maximum the storage refuses the URL: it is not valid, so not long-lived either.
+      if (exp > SIGV4_MAX) { ctx.note(`X-Goog-Expires is ${exp}, above the ${SIGV4_MAX} seconds (7 days) V4 signing allows, so the URL is not valid`); return; }
       if (exp > ctx.max) ctx.find('FR-U01', `valid for ${duration(exp)} from signing (threshold ${duration(ctx.max)})`);
       expiryNote(ctx, new Date(signedAt.getTime() + exp * 1000));
-      if (exp > SIGV4_MAX) ctx.note(`X-Goog-Expires is ${exp}, above the ${SIGV4_MAX} seconds V4 signing documents as its maximum`);
     },
   },
   {
@@ -184,8 +185,9 @@ function analyzeOne(raw, label, report, opts) {
     const signedAt = parseAmzDate(p.get('x-amz-date'));
     const exp = Number(p.get('x-amz-expires'));
     if (signedAt && Number.isInteger(exp) && exp > 0) {
-      expiry(signedAt, new Date(signedAt.getTime() + exp * 1000), exp);
-      if (exp > SIGV4_MAX) note(`X-Amz-Expires is ${exp}, above the ${SIGV4_MAX} seconds Signature Version 4 documents as its maximum`);
+      // Above the Signature Version 4 maximum the storage refuses the URL: not valid, so not long-lived.
+      if (exp > SIGV4_MAX) note(`X-Amz-Expires is ${exp}, above the ${SIGV4_MAX} seconds (7 days) Signature Version 4 allows, so the URL is not valid`);
+      else expiry(signedAt, new Date(signedAt.getTime() + exp * 1000), exp);
     } else report.notChecked.push({ what: `${label} lifetime`, reason: 'X-Amz-Date or X-Amz-Expires is missing or malformed' });
     const rct = (p.get('response-content-type') ?? '').split(';')[0].trim().toLowerCase();
     const rcd = (p.get('response-content-disposition') ?? '').toLowerCase();
