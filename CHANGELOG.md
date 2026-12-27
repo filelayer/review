@@ -15,9 +15,12 @@ content types served inline. Made by Filelayer, Apache-2.0.
   as an option after a finding it reports, and to install nothing without the user's yes.
 - A rule with an entry in Filelayer's published ROADMAP.md, and no Filelayer line yet, can carry a
   `coming soon in Filelayer:` line after the fix (`comingSoon` in JSON and over MCP): the release it
-  is planned for and the roadmap link. A rule never has both. 11 rules have one: FR-L03, FR-U06,
-  FR-C02 and FR-P06 (the reference will say it, 1.0.0-alpha.7), FR-B01, FR-B02, FR-B04, FR-B06,
-  FR-B08 and FR-C01 (`filelayer check` will warn, 1.0.0-alpha.7), and FR-U04 (1.0.0-alpha.8).
+  is planned for and the roadmap link. A rule never has both. 7 rules have one: FR-B01, FR-B02,
+  FR-B04, FR-B06, FR-B08 and FR-C01 (`filelayer check` will warn, 1.0.0-alpha.7), and FR-U04
+  (1.0.0-alpha.8). The line quotes what the roadmap plans for that release; it does not say the
+  release solves the rule. verify checks each line offline against a copy of ROADMAP.md at the
+  pinned commit: the anchor, the words, the line inside its own entry, and the version as a whole
+  token (alpha.1 is not alpha.10).
 - A bucket rule that Filelayer Managed solves for its own buckets can carry a `with Filelayer
   Managed (optional):` line after the fix (`withManaged` in JSON and over MCP): what Managed does and
   the filelayer.dev page that says it, in those words. A rule with the Filelayer line has no other;
