@@ -1,0 +1,7 @@
+model Attachment {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  mimeType  String
+  size      Int
+  createdAt DateTime @default(now())
+}

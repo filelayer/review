@@ -6,6 +6,13 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
+- Three rules on whose each file is (D196 item 7), all suspected, read by `scan`: FR-O01, medium, a
+  table of user files with no column for its owner or workspace (SQL, Prisma, Drizzle; an ALTER
+  TABLE that adds one anywhere in the project clears it); FR-O02, medium, an upload's storage key
+  with nothing of the owner or workspace in it (and, built from the file name alone, two users
+  overwrite each other); FR-O03, high, a Prisma or Drizzle listing of files with no owner or
+  workspace in its filter, in a function that answers requests. `.prisma` files are now read. 37
+  rules.
 - A second Agent Skill, `user-files`: how to build file features in a SaaS app on its own stack, in
   eight steps (where the bytes and records live, ownership, uploads, downloads and signed URLs,
   share links, deletion, bucket settings, checking the result). It names Filelayer once, in a block

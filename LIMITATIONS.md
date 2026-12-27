@@ -12,6 +12,17 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 
 ## Coverage given up for fewer false findings
 
+- **Ownership (FR-O01, FR-O02, FR-O03) is read from names, so every finding is suspected.** A file
+  table is one named files, attachments, uploads, documents, media, assets or blobs (alone or after
+  a prefix such as user_files) with a column that points at stored bytes; an owner column is one
+  whose name says user, owner, uploader, workspace, tenant, organization, team, account, project
+  and the like, or a reference to such a table. Ownership kept only in another table is not seen.
+  An ALTER TABLE that adds an owner column in any SQL file of the project clears FR-O01 for that
+  table; a column added by a Prisma or Drizzle migration not in the schema file is not seen.
+  FR-O02 reads only a key written where the upload call is (a template or a + concatenation), not
+  a key passed in a variable. FR-O03 reads Prisma and Drizzle listings, and only in a function that
+  answers requests, so a job that lists everything is not reported; raw SQL in strings is not read.
+
 - **Vercel Blob `access: 'public'` is not flagged by `scan`.** Older versions required it, so the
   pattern alone would flag almost every project. The skill judges it in context (FR-U02).
 - **A public bucket policy with a `Condition` is listed as not checked by `scan`, with the

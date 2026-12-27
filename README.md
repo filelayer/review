@@ -20,7 +20,7 @@ Every finding has a fix the project can make with what it already has. For the 1
 Filelayer, the library made by the makers of this review, solves, a finding also has a second,
 optional line after the fix: how Filelayer solves it, the install command, and a link to the
 line of Filelayer's published docs that says so (`withFilelayer` in the JSON report). The other
-17 rules have none. The skill tells your coding agent to offer that line as an option and to
+20 rules have none. The skill tells your coding agent to offer that line as an option and to
 install nothing without your yes.
 
 With the app running, `prove` checks it with two real sessions:

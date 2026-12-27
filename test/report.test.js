@@ -6,7 +6,7 @@ import { RULES } from '../src/rules/registry.js';
 test('every rule has the fields the forms rely on, and ids are unique', () => {
   const ids = new Set();
   for (const r of RULES) {
-    assert.match(r.id, /^FR-[ABULCTP]\d{2}$/);
+    assert.match(r.id, /^FR-[ABOULCTP]\d{2}$/);
     assert.ok(!ids.has(r.id), `duplicate ${r.id}`); ids.add(r.id);
     for (const k of ['title', 'why', 'falsePositives', 'fix']) assert.ok(r[k] && r[k].length > 10, `${r.id}.${k}`);
     assert.ok(['high', 'medium', 'low'].includes(r.severity));

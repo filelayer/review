@@ -3,6 +3,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { walk } from './walk.js';
+import { addedOwners } from './ownership.js';
+import { sqlViews } from './sql.js';
 import { DETECTORS, runOn, setsDownloadParam, signedDownloads } from './detectors.js';
 import { newReport, addFinding } from '../report.js';
 import { RULES, ruleById } from '../rules/registry.js';
@@ -42,6 +44,7 @@ export function scan(dir, options = {}) {
   const detectors = DETECTORS.filter((d) => !disabled.has(d.id) && (!only || only.has(d.rule)));
   const tooNested = (what, file, line) => report.notChecked.push({ what: `${what} in ${file.rel} from line ${line}`, reason: 'too many nested or unclosed calls or blocks to read the rest of the file' });
   const seen = new Set(); // one finding per rule and line
+  const ownerless = new Map(); // FR-O01 finding -> its table, checked against ALTER TABLE below
   for (const file of files) {
     tick(files.length);
     for (const d of detectors) {
@@ -54,8 +57,15 @@ export function scan(dir, options = {}) {
         if (ign) { report.suppressed.push({ rule: d.rule, file: file.rel, line: h.line, reason: ign.reason }); continue; }
         const key = `${d.rule} ${h.line} ${file.rel}`; if (seen.has(key)) continue; seen.add(key);
         addFinding(report, { rule: d.rule, file: file.rel, line: h.line, evidence: h.evidence });
+        if (h.table) ownerless.set(report.findings[report.findings.length - 1], h.table);
       }
     }
+  }
+  // FR-O01: a table created without an owner column in one migration and given one by ALTER TABLE in
+  // a later migration is not reported. Every SQL file is read for that, wherever the CREATE was.
+  if (ownerless.size) {
+    const added = new Set(files.filter((f) => f.kind === 'sql').flatMap((f) => [...addedOwners(sqlViews(f.text).text)]));
+    report.findings = report.findings.filter((f) => !(ownerless.has(f) && added.has(ownerless.get(f))));
   }
   const u04 = report.findings.filter((f) => f.rule === 'FR-U04');
   if (u04.length) { const note = downloadNote(files, tooNested); if (note) for (const f of u04) f.note = note; }

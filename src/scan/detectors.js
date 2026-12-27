@@ -8,6 +8,7 @@ import { blankStrings, lexJs, blankHashComments, blankPyComments, pyNumericConst
 import { sqlViews, storagePolicies, publicBuckets } from './sql.js';
 import { bucketPolicies, yamlMapping } from './policy.js';
 import { jsScopes, pyScopes } from './scope.js';
+import { sqlFileTables, prismaFileModels, drizzleFileTables, uploadKeys, unscopedListings } from './ownership.js';
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -46,6 +47,7 @@ function prep(file) {
       : file.kind === 'sql' ? sql(file).text
       : file.kind === 'python' ? blankPyComments(file.text)
       : file.kind === 'terraform' || file.kind === 'yaml' || file.kind === 'firebase' ? blankHashComments(file.text)
+      : file.kind === 'prisma' ? file.text.replace(/\/\/[^\n]*/g, (c) => ' '.repeat(c.length))
       : file.text;
     prepared.set(file, t);
   }
@@ -358,6 +360,22 @@ export const DETECTORS = [
         }
       });
       return out;
+    },
+  },
+
+  // Ownership (D196 item 7). FR-O01 hits carry the table name: scan drops them when an ALTER TABLE in
+  // any SQL file of the project adds an owner column to that table (see scan/index.js).
+  { id: 'FR-O01/sql', rule: 'FR-O01', kinds: ['sql'], run: (file) => { const t = prep(file); return sqlFileTables(t).map((h) => hit(t, h.at, h.evidence, { table: h.name })); } },
+  { id: 'FR-O01/prisma', rule: 'FR-O01', kinds: ['prisma'], run: (file) => { const t = prep(file); return prismaFileModels(t).map((h) => hit(t, h.at, h.evidence, { table: h.also ?? h.name })); } },
+  { id: 'FR-O01/drizzle', rule: 'FR-O01', kinds: ['js'], run: (file) => { const t = prep(file); return drizzleFileTables(t).map((h) => hit(t, h.at, h.evidence, { table: h.name })); } },
+  { id: 'FR-O02/upload-key', rule: 'FR-O02', kinds: ['js'], run: (file) => { const t = prep(file); return uploadKeys(t).map((h) => hit(t, h.at, h.evidence)); } },
+  {
+    id: 'FR-O03/listing', rule: 'FR-O03', kinds: ['js'],
+    // Only a listing whose own function (or what it uses) answers requests: a job beside a route may
+    // list everything on purpose.
+    run(file) {
+      const t = prep(file); if (!ANSWERS.test(t)) return [];
+      return unscopedListings(t).filter((h) => { const scope = speaksFor(file, h.at); return scope !== null && scope(ANSWERS) !== false; }).map((h) => hit(t, h.at, h.evidence));
     },
   },
 
@@ -722,6 +740,9 @@ function pyDebugLines(t) {
   });
   return under;
 }
+
+// A file that answers requests: a route handler, a server action, a tRPC procedure, a loader.
+const ANSWERS = new RegExp(`${REQUEST.source}|export\\s+(?:async\\s+)?function\\s+(?:GET|POST|PUT|PATCH|DELETE|loader|action)\\b|\\b(?:app|router|server|fastify)\\s*\\.\\s*(?:get|post|route)\\s*\\(|\\b(?:publicProcedure|protectedProcedure|createTRPCRouter)\\b|^\\s*['"]use server['"]`, 'm');
 
 function handlesFiles(t) {
   return /(GetObjectCommand|PutObjectCommand|DeleteObjectCommand|getSignedUrl|createPresignedPost|\.storage\.from\(|@vercel\/blob|uploadthing|\.bucket\(|createReadStream|formData\(\)|multer|busboy|formidable)/.test(t);
