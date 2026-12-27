@@ -43,24 +43,24 @@ const ENTRIES = {
     planned: '1.0.0-alpha.7', anchor: 'check-listable-bucket', cite: { line: 46, quote: 'by listing it without credentials. 1.0.0-alpha.7,' },
   },
   'FR-C01': {
-    text: 'filelayer check will warn about bucket CORS that allows any origin.',
-    planned: '1.0.0-alpha.7', anchor: 'check-bucket-cors-wildcard', cite: { line: 49, quote: 'CORS that allows any origin.** 1.0.0-alpha.7, 9 January 2027.' },
+    text: 'filelayer check will warn about bucket CORS open to any origin, unless the rule allows only PUT, with a closed list of headers, no credentials and no exposed header but ETag, which it will show as information.',
+    planned: '1.0.0-alpha.7', anchor: 'check-bucket-cors-wildcard', cite: { line: 53, quote: '1.0.0-alpha.7, 9 January 2027.' },
   },
   'FR-B02': {
     text: 'filelayer check will read the bucket\'s public access block on AWS. If the app\'s key may not read it, the answer is "not verified", never a pass.',
-    planned: '1.0.0-alpha.7', anchor: 'check-public-access-block', cite: { line: 52, quote: '"not verified", never a pass. 1.0.0-alpha.7, 9 January 2027.' },
+    planned: '1.0.0-alpha.7', anchor: 'check-public-access-block', cite: { line: 56, quote: '"not verified", never a pass. 1.0.0-alpha.7, 9 January 2027.' },
   },
   'FR-B08': {
     text: 'filelayer check will warn about bucket versioning that keeps old versions forever. If the app\'s key may not read the bucket\'s versioning and lifecycle, the answer is "not verified", never a pass.',
-    planned: '1.0.0-alpha.7', anchor: 'check-old-versions', cite: { line: 56, quote: 'pass. 1.0.0-alpha.7, 9 January 2027.' },
+    planned: '1.0.0-alpha.7', anchor: 'check-old-versions', cite: { line: 60, quote: 'pass. 1.0.0-alpha.7, 9 January 2027.' },
   },
   'FR-U04': {
     text: "Filelayer will check an upload's type against its first bytes: when an upload completes and its declared type is one Filelayer can recognise by its first bytes, such as PNG, JPEG, PDF or ZIP, a file whose first bytes show a different kind of file is refused, by default. Other declared types are not checked.",
-    planned: '1.0.0-alpha.8', anchor: 'content-type-check', cite: { line: 61, quote: 'Other declared types are not checked. 1.0.0-alpha.8, 25 January 2027.' },
+    planned: '1.0.0-alpha.8', anchor: 'content-type-check', cite: { line: 65, quote: 'Other declared types are not checked. 1.0.0-alpha.8, 25 January 2027.' },
   },
 };
 
-export const ROADMAP_REF = '622f217c0e22599ee524296505f62bc5dbccae54'; // a tag (filelayer-v...) or a 40-character commit of main
+export const ROADMAP_REF = 'ee062e34ce14439a337585b6e447f6c411850982'; // a tag (filelayer-v...) or a 40-character commit of main
 const roadmapUrl = (anchor) => `https://github.com/filelayer/filelayer/blob/${ROADMAP_REF}/ROADMAP.md#${anchor}`;
 
 /** What a finding or a rule carries about planned Filelayer support, or null. */

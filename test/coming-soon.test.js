@@ -112,8 +112,8 @@ test('P1: a planned version that is not its entry\'s version fails (FR-U04 at 1.
 
 test('P2: a cited line outside its own entry fails (FR-U04 citing line 34, another entry\'s line)', () => {
   const p = roadmapProblems(RM, withEntry('FR-U04', { planned: '1.0.0-alpha.7', cite: { line: 34, quote: 'By 1.0.0-alpha.7, 9 January 2027.' } }));
-  assert.ok(p.some((x) => /FR-U04: ROADMAP\.md:34 is outside its entry #content-type-check \(lines 57-61\)/.test(x)), p.join('\n'));
-  assert.deepEqual(entryOf(RM, 'content-type-check'), { start: 57, end: 61, text: RM.slice(56, 61).join('\n') });
+  assert.ok(p.some((x) => /FR-U04: ROADMAP\.md:34 is outside its entry #content-type-check \(lines 61-65\)/.test(x)), p.join('\n'));
+  assert.deepEqual(entryOf(RM, 'content-type-check'), { start: 61, end: 65, text: RM.slice(60, 65).join('\n') });
 });
 
 test('P5: versions are whole tokens: 1.0.0-alpha.1 is not 1.0.0-alpha.10', () => {

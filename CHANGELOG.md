@@ -4,11 +4,10 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased
+## 0.3.0
 
-- Three rules on whose each file is (D196 item 7), all suspected, read by `scan`: FR-O01, medium, a
-  table of user files with no column for its owner or workspace (SQL, Prisma, Drizzle; an ALTER
-  TABLE that adds one anywhere in the project clears it); FR-O02, medium, an upload's storage key
+- Three rules on whose each file is, all suspected, read by `scan`: FR-O01, medium, a table of
+  user files with no column for its owner or workspace (SQL, Prisma, Drizzle); FR-O02, medium, an upload's storage key
   with nothing of the owner or workspace in it (and, built from the file name alone, two users
   overwrite each other); FR-O03, high, a Prisma or Drizzle listing of files with no owner or
   workspace in its filter, in a function that answers requests. `.prisma` files are now read. 37
