@@ -13,6 +13,16 @@ content types served inline. Made by Filelayer, Apache-2.0.
   overwrite each other); FR-O03, high, a Prisma or Drizzle listing of files with no owner or
   workspace in its filter, in a function that answers requests. `.prisma` files are now read. 37
   rules.
+  FR-O01 replays the project's SQL migrations in path order, so an owner column dropped later
+  brings the finding back (at the DROP line), schemas keep tables apart, and Drizzle's callback
+  form is read. An owner column is one whose name starts with an owner word: storage_account and
+  namespace are not. FR-O02 counts only an expression that names an owner or workspace, not a word
+  in the key's literal part; FR-O03 reads only the filter. The user-files skill now asks for the
+  same key FR-O02 asks for: the workspace (or tenant) id, then a random id; and it signs the
+  declared type into an upload URL as well as the size.
+- The skills are found in `skills/`, with one table for their names and descriptions: the CLI, the
+  MCP server and the generator serve every skill there, and a test fails when a folder has no
+  template or no description.
 - A second Agent Skill, `user-files`: how to build file features in a SaaS app on its own stack, in
   eight steps (where the bytes and records live, ownership, uploads, downloads and signed URLs,
   share links, deletion, bucket settings, checking the result). It names Filelayer once, in a block
@@ -35,7 +45,7 @@ content types served inline. Made by Filelayer, Apache-2.0.
   solves it: in the text and Markdown reports (`with Filelayer (optional):`), in the JSON report
   and over MCP (`withFilelayer`: the sentence, `npm install filelayer@next`, a link to the docs of
   the release tag the sentence was checked against, and the same file under `node_modules`), and in
-  the SARIF help of the rule. 17 rules have it; the 17 whose fault Filelayer does not take away
+  the SARIF help of the rule. 17 rules have it; the 20 whose fault Filelayer does not take away
   have none. The fix is unchanged and comes first. The skill now tells the agent to offer the line
   as an option after a finding it reports, and to install nothing without the user's yes.
 - New rule FR-C03, low: bucket CORS open to any origin that allows only PUT, with a closed list of

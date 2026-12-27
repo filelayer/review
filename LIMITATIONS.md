@@ -15,13 +15,23 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **Ownership (FR-O01, FR-O02, FR-O03) is read from names, so every finding is suspected.** A file
   table is one named files, attachments, uploads, documents, media, assets or blobs (alone or after
   a prefix such as user_files) with a column that points at stored bytes; an owner column is one
-  whose name says user, owner, uploader, workspace, tenant, organization, team, account, project
-  and the like, or a reference to such a table. Ownership kept only in another table is not seen.
-  An ALTER TABLE that adds an owner column in any SQL file of the project clears FR-O01 for that
-  table; a column added by a Prisma or Drizzle migration not in the schema file is not seen.
-  FR-O02 reads only a key written where the upload call is (a template or a + concatenation), not
-  a key passed in a variable. FR-O03 reads Prisma and Drizzle listings, and only in a function that
-  answers requests, so a job that lists everything is not reported; raw SQL in strings is not read.
+  whose name starts with user, owner, uploader, workspace, tenant, organization, team, account,
+  project and the like (or with uploaded_by, created_by, owned_by), or a reference to such a table;
+  a name that only ends in one, such as storage_account or namespace, is not. Ownership kept only in
+  another table is not seen. FR-O01 replays the project's SQL files in path order (CREATE TABLE,
+  then ALTER TABLE ... ADD, DROP and RENAME COLUMN), so an owner column added later clears the
+  finding and one dropped later brings it back; down migrations (*.down.sql) are not replayed, and
+  migrations whose file names do not sort in the order they run are read in that wrong order. A
+  table's schema is part of its name, so app.files and other.files are different tables, and a
+  table named without a schema is taken to be in public, whatever the search_path. A renamed table
+  (ALTER TABLE ... RENAME TO) is not followed. Drizzle tables are read in both forms, with an object
+  or with a callback, but not through pgSchema(...).table(...); a column added by a Prisma or
+  Drizzle migration not in the schema file is not seen. FR-O02 reads only a key written where the
+  upload call is (a template or a + concatenation), not a key passed in a variable, and counts only
+  an expression in it that names an owner or workspace: a word in its literal part (user-uploads/)
+  does not. FR-O03 reads Prisma and Drizzle listings, only the where of a Prisma call and the
+  argument of a Drizzle .where(), and only in a function that answers requests, so a job that lists
+  everything is not reported; raw SQL in strings is not read.
 
 - **Vercel Blob `access: 'public'` is not flagged by `scan`.** Older versions required it, so the
   pattern alone would flag almost every project. The skill judges it in context (FR-U02).
