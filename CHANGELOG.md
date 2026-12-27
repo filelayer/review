@@ -24,6 +24,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - The bucket check on Cloudflare R2 no longer lists FR-C01 as not checked when its R2 CORS check did
   check it, and says each reason for a rule once. In 0.2.1 an R2 report gave FR-C01 under both
   "Checked" and "Not checked", and FR-B04 twice with the same reason.
+- The JSON schema accepts the bucket check's reports: `target.kind` may be `"storage"`. Since 0.2.0
+  `storage --format json` wrote that kind, which the schema did not list, so a report validated
+  against it failed.
 - SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
   is `%20`. In 0.2.1 code scanning warned that such a name was "not a valid URI". It shows the file
   by its own name either way. Text, JSON and Markdown reports are unchanged.

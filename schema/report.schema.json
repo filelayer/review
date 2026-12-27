@@ -7,7 +7,7 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "tool": { "type": "object", "required": ["name", "version", "maker"] },
-    "target": { "type": "object", "required": ["kind"], "properties": { "kind": { "enum": ["code", "app", "url"] } } },
+    "target": { "type": "object", "required": ["kind"], "properties": { "kind": { "enum": ["code", "app", "url", "storage"] } } },
     "checked": { "type": "array", "items": { "type": "string" } },
     "notChecked": { "type": "array", "items": { "type": "object", "required": ["what", "reason"] } },
     "findings": {
