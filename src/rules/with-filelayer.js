@@ -73,12 +73,14 @@ const ENTRIES = {
     ],
   },
   'FR-B05': {
-    text: 'Filelayer checks every call to its API against the workspace and role your resolveActor returns: a file is visible to its uploader and, when its access is workspace or public, to the members of its workspace, and nobody sees a file of another workspace through the API. A public file\'s bytes are served to anyone at its public URL.',
+    text: 'Filelayer checks every call to its API against the workspace and role your resolveActor returns, except two routes served to anyone with the URL: public files and share links. A file is visible to its uploader and, when its access is workspace or public, to the members of its workspace, and nobody sees a file of another workspace through the API.',
     doc: [REF, 'who-is-asking'],
     cite: [
       { file: REF, line: 11, quote: 'A file is visible to its uploader, and to every member of its workspace when its access is "workspace" or "public".' },
       { file: REF, line: 11, quote: 'Nobody sees a file of another workspace through the API' },
       { file: REF, line: 11, quote: 'A public file\'s bytes are served to anyone at its publicUrl' },
+      { file: REF, line: 605, quote: '- Who: anyone, while the file is public' },
+      { file: REF, line: 751, quote: '- Who: anyone holding the link' },
     ],
   },
   'FR-B07': {
