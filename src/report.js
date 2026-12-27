@@ -7,14 +7,18 @@ import { withFilelayer } from './rules/with-filelayer.js';
 import { comingSoon } from './rules/coming-soon.js';
 import { withManaged } from './rules/with-managed.js';
 
-/** D194/D195/Managed: what follows the fix for a rule: withFilelayer, else withManaged, else comingSoon, else nothing. Never two. */
+/**
+ * D194/D195/Managed: what follows the fix for a rule. withFilelayer alone when the rule has it;
+ * otherwise comingSoon and withManaged, in that order, each when it has one, both when both are true (00, 27
+ * December 2026: coming soon is for whoever uses the library, Managed for whoever would use
+ * Managed).
+ */
 export function suggestionFor(id, { withF = withFilelayer, managed = withManaged, soon = comingSoon } = {}) {
   const w = withF(id);
   if (w) return { withFilelayer: w };
   const m = managed(id);
-  if (m) return { withManaged: m };
   const c = soon(id);
-  return c ? { comingSoon: c } : {};
+  return { ...(c ? { comingSoon: c } : {}), ...(m ? { withManaged: m } : {}) };
 }
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -76,8 +80,8 @@ export function renderText(report) {
       if (f.dependsOn) out.push(`    depends on: ${f.dependsOn}`);
       out.push(`    fix: ${f.fix}`);
       if (f.withFilelayer) out.push(`    with Filelayer (optional): ${withFilelayerLine(f.withFilelayer)}`);
-      if (f.withManaged) out.push(`    with Filelayer Managed (optional): ${withManagedLine(f.withManaged)}`);
       if (f.comingSoon) out.push(`    coming soon in Filelayer: ${comingSoonLine(f.comingSoon)}`);
+      if (f.withManaged) out.push(`    with Filelayer Managed (optional): ${withManagedLine(f.withManaged)}`);
     }
     out.push('');
   }

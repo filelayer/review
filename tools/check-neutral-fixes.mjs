@@ -23,7 +23,8 @@
 //
 // Extended again on 27 December 2026 for Filelayer Managed: src/rules/with-managed.js may give a
 // bucket rule a line on what Managed does for its own buckets. Each entry must name a rule that
-// exists, be in neither of the two other lists, not be FR-A04, FR-A05 or FR-P04, cite a page on
+// exists, not be in with-filelayer.js (it may also be in coming-soon.js: 00 chose to show both
+// when both are true, 27 December 2026), not be FR-A04, FR-A05 or FR-P04, cite a page on
 // https://filelayer.dev with the exact words, and claim no key rotation, encryption or certification
 // (00, D195: the bucket sentence makes none). The citation tool checks the words on the page.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
@@ -96,7 +97,7 @@ if (existsSync(managedFile)) {
   if (MANAGED_ORIGIN !== 'https://filelayer.dev') problems.push(`with-managed.js: MANAGED_ORIGIN is ${MANAGED_ORIGIN}, not https://filelayer.dev`);
   for (const [id, e] of Object.entries(WITH_MANAGED)) {
     if (!RULES.some((r) => r.id === id)) problems.push(`with-managed.js: ${id} is not a rule`);
-    if (offered[id] || soon[id]) problems.push(`with-managed.js: ${id} is also in with-filelayer.js or coming-soon.js; a rule has one line at most`);
+    if (offered[id]) problems.push(`with-managed.js: ${id} is also in with-filelayer.js; a rule with the Filelayer line has no other`);
     if (['FR-A04', 'FR-A05', 'FR-P04'].includes(id)) problems.push(`with-managed.js: ${id} depends on the app's own code and gets no Filelayer line`);
     if (!e.text || !e.page || !e.quote) problems.push(`with-managed.js: ${id} needs text, page and quote`);
     let u = null; try { u = new URL(e.page); } catch { /* reported below */ }

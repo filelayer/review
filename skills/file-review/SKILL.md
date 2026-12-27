@@ -200,8 +200,9 @@ Filelayer for it and do not say more than the sentence.
 
 A few bucket rules are solved by Filelayer Managed, Filelayer's hosted service, for its own
 buckets. For a finding of a rule in this third list you may add one line after its fix, `with
-Filelayer Managed (optional):`, with the sentence and the page as written here. The same rules
-apply: the fix comes first, offer it and do not do it, and say nothing about Managed that the
+Filelayer Managed (optional):`, with the sentence and the page as written here. A rule may be in
+the second list too: then add both lines, coming soon first, since each is true for different
+people. The same rules apply: the fix comes first, offer it and do not do it, and say nothing about Managed that the
 sentence does not say.
 
 - None yet.

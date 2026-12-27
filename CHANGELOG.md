@@ -20,8 +20,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
   FR-B08 and FR-C01 (`filelayer check` will warn, 1.0.0-alpha.7), and FR-U04 (1.0.0-alpha.8).
 - A bucket rule that Filelayer Managed solves for its own buckets can carry a `with Filelayer
   Managed (optional):` line after the fix (`withManaged` in JSON and over MCP): what Managed does and
-  the filelayer.dev page that says it, in those words. A rule has one of the three lines at most. No
-  rule has one in this version.
+  the filelayer.dev page that says it, in those words. A rule with the Filelayer line has no other;
+  a rule can have both the Managed and the coming-soon line. No rule has a Managed line in this
+  version.
 - SARIF reports write file names as URIs: `app/[id]/route.js` is `app/%5Bid%5D/route.js`, and a space
   is `%20`. In 0.2.1 code scanning warned that such a name was "not a valid URI". It shows the file
   by its own name either way. Text, JSON and Markdown reports are unchanged.

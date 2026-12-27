@@ -2,8 +2,8 @@
 // private, its CORS and its copies, which the app's own library cannot do and Filelayer's hosted
 // service does for its own buckets. For those rules, once filelayer.dev publishes the sentence that
 // says so, a finding carries an optional line after the fix: what Managed does, and the page that
-// says it. Never together with the Filelayer line (with-filelayer.js) or coming soon
-// (coming-soon.js): report.js gives a rule one of the three at most.
+// says it. Never together with the Filelayer line (with-filelayer.js). Beside coming soon
+// (coming-soon.js) when both are true: 00 chose to show both (27 December 2026).
 //
 // Each entry cites the published page: its URL on https://filelayer.dev and the exact words on it.
 // tools/check-with-filelayer-cites.mjs downloads the page and checks that the words are there;
