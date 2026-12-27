@@ -5,7 +5,12 @@
 // configuration read by the storage check, and in what a CORS preflight shows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyCors } from '../src/cors.js';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { classifyCors, judgeCors } from '../src/cors.js';
+import { scan } from '../src/scan/index.js';
+import { listFixtures, scanOne, FIXTURES } from './fixtures.js';
 import { storage } from '../src/storage/index.js';
 import { fakeStorage, CREDS, MARKERS } from './storage-fixtures.js';
 
@@ -121,4 +126,92 @@ test('storage on R2: a rule the R2 probe checked is not also listed as not check
   const keys = r.notChecked.map((n) => `${n.what} ${n.reason}`);
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(r.notChecked.some((n) => n.what === 'FR-B06'), 'what R2 really does not check stays listed');
+});
+
+// ---- 06's review of PR 2 (from/done/2026-12-27T2247): what a reader cannot read is never closed ----
+
+test('classifier (R4): a header with "*" anywhere in it, or an unexpanded ${...}, is not a closed list', () => {
+  assert.equal(classifyCors({ ...QUIET, headers: ['x-amz-*'] }), 'FR-C01');
+  assert.equal(classifyCors({ ...QUIET, headers: ['content-type', '${local.h}'] }), 'FR-C01');
+});
+
+test('classifier (R1-R3): a field present but not a literal list is FR-C01, never an empty list', () => {
+  for (const f of ['AllowedHeaders', 'ExposeHeaders', 'AllowedMethods'])
+    assert.equal(classifyCors({ ...QUIET, headers: [], unreadable: [f] }), 'FR-C01', f);
+});
+
+test('judgeCors (R5): a rule open to any origin that reads, beside the upload rule, makes the configuration FR-C01', () => {
+  const reader = { origins: ['*'], methods: ['GET', 'HEAD'], headers: ['*'], expose: ['x-amz-meta-owner'] };
+  const j = judgeCors([QUIET, reader]);
+  assert.equal(j.fr, 'FR-C01');
+  assert.deepEqual(j.rules, [reader]);
+  assert.equal(j.beside, QUIET);
+  assert.equal(judgeCors([QUIET, { origins: ['*'], methods: ['HEAD'] }]).fr, 'FR-C01');
+  assert.equal(judgeCors([QUIET, { origins: ['*'], methods: [], unreadable: ['AllowedMethods'] }]).fr, 'FR-C01');
+  // A reader for listed origins only, or reads with no upload rule at all, stay as before.
+  assert.equal(judgeCors([QUIET, { ...reader, origins: ['https://app.example.test'] }]).fr, 'FR-C03');
+  assert.equal(judgeCors([reader]), null);
+});
+
+const xmlAll = (rules) => xml(rules[0]).replace('</CORSConfiguration>', '') + rules.slice(1).map((r) => xml(r).replace(/^<CORSConfiguration>|<\/CORSConfiguration>$/g, '')).join('') + '</CORSConfiguration>';
+async function fromConfigAll(rules) {
+  const fake = fakeStorage({ 'GET bucket?cors signed': { status: 200, body: xmlAll(rules) } });
+  return storage({ ...S3C, fetch: fake.fetch }, ENV);
+}
+const cfEnv = { ...ENV, REVIEW_CLOUDFLARE_ACCOUNT_ID: '0123456789abcdef0123456789abcdef', REVIEW_CLOUDFLARE_API_TOKEN: MARKERS.cfToken };
+const fromCf = (rules) => storage({ ...R2, fetch: fakeStorage({ 'CF cors': { status: 200, body: JSON.stringify({ success: true, result: { rules } }) } }).fetch }, cfEnv);
+
+test('storage, configuration (R4): AllowedHeader x-amz-* is FR-C01, in the S3 XML and from the Cloudflare API', async () => {
+  const r = await fromConfig({ ...QUIET, headers: ['x-amz-*'] });
+  assert.deepEqual(corsRules(r), ['FR-C01']);
+  assert.match(r.findings.find((f) => f.rule === 'FR-C01').evidence, /AllowedHeaders "x-amz-\*"/);
+  assert.deepEqual(corsRules(await fromCf([{ allowed: { origins: ['*'], methods: ['PUT'], headers: ['x-amz-*'] } }])), ['FR-C01']);
+});
+
+test('storage, Cloudflare API (R1): headers or exposeHeaders that are not a list of strings are FR-C01', async () => {
+  assert.deepEqual(corsRules(await fromCf([{ allowed: { origins: ['*'], methods: ['PUT'], headers: '*' } }])), ['FR-C01']);
+  assert.deepEqual(corsRules(await fromCf([{ allowed: { origins: ['*'], methods: ['PUT'], headers: ['content-type'] }, exposeHeaders: 'x-amz-meta-owner' }])), ['FR-C01']);
+});
+
+test('storage, configuration (R5): a sibling rule that lets any origin GET makes it FR-C01, and nothing says "can read no response header but ETag"', async () => {
+  const reader = { origins: ['*'], methods: ['GET', 'HEAD'], headers: ['*'], expose: ['x-amz-meta-owner'] };
+  for (const r of [await fromConfigAll([QUIET, reader]), await fromConfigAll([reader, QUIET])]) {
+    assert.deepEqual(corsRules(r), ['FR-C01']);
+    const f = r.findings.find((x) => x.rule === 'FR-C01');
+    assert.match(f.evidence, /another rule open to any origin allows methods GET, HEAD/);
+    assert.doesNotMatch(JSON.stringify(r), /can read no response header but ETag/);
+  }
+  assert.deepEqual(corsRules(await fromCf([{ allowed: { origins: ['*'], methods: ['PUT'], headers: ['content-type'] } }, { allowed: { origins: ['*'], methods: ['GET'] } }])), ['FR-C01']);
+});
+
+test('storage, configuration: the FR-C03 message names the allowed headers, so authorization in them is visible', async () => {
+  const r = await fromConfig({ ...QUIET, headers: ['content-type', 'authorization'] });
+  assert.deepEqual(corsRules(r), ['FR-C03']);
+  assert.match(r.findings.find((f) => f.rule === 'FR-C03').evidence, /closed list of headers \(content-type, authorization\)/);
+});
+
+// ---- the scan, over the fixtures ----
+
+test('scan: no FR-C01 bad fixture also raises FR-C03, so nothing it could not read is lowered to information', () => {
+  for (const f of listFixtures().filter((x) => x.rule === 'FR-C01' && x.kind === 'bad')) {
+    const rules = scanOne(f.path, f.name).findings.map((x) => x.rule);
+    assert.ok(rules.includes('FR-C01') && !rules.includes('FR-C03'), `${f.name}: ${rules.join(', ')}`);
+  }
+});
+
+test('scan (R5): the FR-C01 finding points at the rule that reads, not at the upload rule', () => {
+  for (const [name, line] of [['json-yaml-sibling-get.bad.json', 4], ['terraform-sibling-get.bad.tf', 8], ['yaml-sibling-get.bad.yaml', 10]]) {
+    const hits = scanOne(join(FIXTURES, 'FR-C01', name), name).findings.filter((x) => x.rule === 'FR-C01');
+    assert.deepEqual(hits.map((x) => x.line), [line], name);
+    assert.match(hits[0].evidence, /GET, HEAD beside a PUT rule for any origin/);
+  }
+});
+
+test('scan: the FR-C03 evidence names the allowed headers', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-cors-'));
+  try {
+    writeFileSync(join(dir, 'cors.json'), JSON.stringify([{ AllowedOrigins: ['*'], AllowedMethods: ['PUT'], AllowedHeaders: ['content-type', 'authorization'] }]));
+    const f = scan(dir, { ignores: [] }).findings.find((x) => x.rule === 'FR-C03');
+    assert.match(f.evidence, /AllowedHeaders \[content-type, authorization\]/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

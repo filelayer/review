@@ -7,7 +7,7 @@
 
 ## Why it matters
 
-Bucket CORS open to any origin that allows only PUT, with a closed list of headers, no credentials and no exposed header but ETag, is what signed uploads from a browser need: a page on any website can upload only with a URL your app signed. Shown as information, not as a problem.
+Bucket CORS open to any origin that allows only PUT, with a closed list of headers, no credentials and no exposed header but ETag, and no other rule open to any origin that allows anything but PUT, is what signed uploads from a browser need: a page on any website can upload only with a URL your app signed. Shown as information, not as a problem; the finding names the headers allowed.
 
 ## When it is not a problem
 

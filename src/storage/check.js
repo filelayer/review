@@ -21,7 +21,7 @@ import { newReport, addFinding } from './legacy-report.js';
 import { makeClient as makeNetClient } from '../net/client.js';
 
 const PUBLIC_GROUPS = ['http://acs.amazonaws.com/groups/global/AllUsers', 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers'];
-import { WRITE_METHODS, classifyCors, brokenConditions } from '../cors.js';
+import { WRITE_METHODS, classifyCors, brokenConditions, judgeCors, headerList } from '../cors.js';
 const R2_HOST = /\.r2\.cloudflarestorage\.com$/;
 const R2_DEV = /\.r2\.dev$/;
 const CF_API = 'https://api.cloudflare.com/client/v4';
@@ -68,23 +68,27 @@ function parseCorsXml(xml) {
   }));
 }
 
-/** Cloudflare R2 CORS API result into the same plain rules. */
+/** Cloudflare R2 CORS API result into the same plain rules. A field present but not a list of
+ * strings is named in `unreadable`, never read as an empty list (06, review of PR 2, R1). */
 function parseCorsCf(result) {
-  return (result?.rules ?? []).map((r) => ({
-    origins: r.allowed?.origins ?? [],
-    methods: (r.allowed?.methods ?? []).map((m) => m.toUpperCase()),
-    headers: (r.allowed?.headers ?? []).map((h) => h.toLowerCase()),
-    expose: r.exposeHeaders ?? [],
-  }));
+  return (result?.rules ?? []).map((r) => {
+    const unreadable = [];
+    const list = (x, label) => {
+      if (x === undefined || x === null) return [];
+      if (Array.isArray(x) && x.every((e) => typeof e === 'string')) return x;
+      unreadable.push(label);
+      return [];
+    };
+    return {
+      origins: list(r.allowed?.origins, 'AllowedOrigins'),
+      methods: list(r.allowed?.methods, 'AllowedMethods').map((m) => m.toUpperCase()),
+      headers: list(r.allowed?.headers, 'AllowedHeaders').map((h) => h.toLowerCase()),
+      expose: list(r.exposeHeaders, 'ExposeHeaders'),
+      unreadable,
+    };
+  });
 }
 
-// The rule with origin "*" and a write method that matters most: one under FR-C01 first, else one
-// under FR-C03 (src/cors.js holds the conditions).
-const wildcardWriteRule = (rules) => {
-  const any = rules.filter((r) => classifyCors(r));
-  const bad = any.find((r) => classifyCors(r) === 'FR-C01') ?? any[0];
-  return bad ? { rule: bad, fr: classifyCors(bad) } : null;
-};
 const allowsUploadFrom = (rules, origin) =>
   rules.some((r) => r.origins.some((p) => originMatches(p, origin)) && r.methods.includes('PUT') && (r.headers.includes('*') || r.headers.includes('content-type')));
 
@@ -383,17 +387,25 @@ export async function checkStorage(opts) {
       if (!rules) notChecked(wildcardRule, unreadable);
       else {
         checked(wildcardRule, method);
-        const w = wildcardWriteRule(rules);
-        if (w?.fr === 'FR-C03')
+        // Every rule open to any origin, judged together: a PUT-only rule beside one that lets any
+        // origin read is FR-C01, never "can read no response header but ETag" (06, R5).
+        const j = judgeCors(rules);
+        if (j?.fr === 'FR-C03')
           find(wildcardRule, method, {
-            message: 'CORS allows any origin to PUT, with a closed list of headers, no credentials and no exposed header but ETag: a page on any website can upload only with a URL your app signed, and can read no response header but ETag.',
-            evidence: { rule: w.rule, fr: 'FR-C03' },
+            message: `CORS allows any origin to PUT, with a closed list of headers (${headerList(j.headers)}), no credentials and no exposed header but ETag, and no rule open to any origin allows anything else: a page on any website can upload only with a URL your app signed, and can read no response header but ETag.`,
+            evidence: { rule: j.rules[0], allowedHeaders: j.headers, fr: 'FR-C03' },
             fix: 'Nothing is required. To narrow it, list your app\'s own origins in AllowedOrigins instead of "*".',
           });
-        else if (w)
+        else if (j?.beside)
           find(wildcardRule, method, {
-            message: `CORS allows any origin with ${brokenConditions(w.rule).join(', ')}: a page on any website can do more than upload with a URL your app signed.`,
-            evidence: { rule: w.rule, fr: 'FR-C01' },
+            message: `CORS allows any origin to PUT in one rule, and another rule open to any origin allows ${brokenConditions(j.rules[0]).join(', ')}: a page on any website can do more than upload with a URL your app signed.`,
+            evidence: { rule: j.rules[0], beside: j.beside, fr: 'FR-C01' },
+            fix: 'List your app\'s own origins in AllowedOrigins instead of "*", or keep "*" on a single rule with PUT only, a closed AllowedHeaders list and no ExposeHeaders but ETag.',
+          });
+        else if (j)
+          find(wildcardRule, method, {
+            message: `CORS allows any origin with ${brokenConditions(j.rules[0]).join(', ')}: a page on any website can do more than upload with a URL your app signed.`,
+            evidence: { rule: j.rules[0], fr: 'FR-C01' },
             fix: 'List your app\'s own origins in AllowedOrigins instead of "*", or keep "*" with PUT only, a closed AllowedHeaders list and no ExposeHeaders but ETag.',
           });
       }
