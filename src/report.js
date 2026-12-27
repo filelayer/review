@@ -20,6 +20,7 @@ export function suggestionFor(id, { withF = withFilelayer, managed = withManaged
   const c = soon(id);
   return { ...(c ? { comingSoon: c } : {}), ...(m ? { withManaged: m } : {}) };
 }
+import { inspectLines } from './url/inspect.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -88,6 +89,11 @@ export function renderText(report) {
   if (report.proofs?.length) {
     out.push('Checks run against the app');
     for (const p of report.proofs) out.push(`  ${p.result === 'finding' ? 'FOUND  ' : p.result === 'ok' ? 'ok     ' : 'not run'} ${p.check}${p.request ? `: ${p.request} as ${p.as} -> ${p.answer}` : ''}${p.rule ? ` [${p.rule}]` : ''}`);
+    out.push('');
+  }
+  if (report.urls?.length) {
+    out.push('What each URL says');
+    for (const i of report.urls) for (const l of inspectLines(i)) out.push(`  ${l}`);
     out.push('');
   }
   if (report.notes.length) {

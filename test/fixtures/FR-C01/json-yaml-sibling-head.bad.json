@@ -1,0 +1,4 @@
+[
+  { "AllowedOrigins": ["*"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"] },
+  { "AllowedOrigins": ["*"], "AllowedMethods": ["HEAD"] }
+]

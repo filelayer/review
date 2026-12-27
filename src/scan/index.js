@@ -3,6 +3,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { walk } from './walk.js';
+import { ownerEvents } from './ownership.js';
+import { lineAt } from './text.js';
+import { sqlViews } from './sql.js';
 import { DETECTORS, runOn, setsDownloadParam, signedDownloads } from './detectors.js';
 import { newReport, addFinding } from '../report.js';
 import { RULES, ruleById } from '../rules/registry.js';
@@ -41,7 +44,13 @@ export function scan(dir, options = {}) {
 
   const detectors = DETECTORS.filter((d) => !disabled.has(d.id) && (!only || only.has(d.rule)));
   const tooNested = (what, file, line) => report.notChecked.push({ what: `${what} in ${file.rel} from line ${line}`, reason: 'too many nested or unclosed calls or blocks to read the rest of the file' });
+  const ignored = (rule, rel, line) => {
+    const ign = ignores.find((e) => e.rule === rule && (!e.path || rel === e.path || rel.startsWith(e.path.replace(/\/?$/, '/'))) && (!e.until || e.until >= today));
+    if (ign) report.suppressed.push({ rule, file: rel, line, reason: ign.reason });
+    return Boolean(ign);
+  };
   const seen = new Set(); // one finding per rule and line
+  const ownerless = new Map(); // FR-O01 finding -> its table, checked against ALTER TABLE below
   for (const file of files) {
     tick(files.length);
     for (const d of detectors) {
@@ -50,10 +59,37 @@ export function scan(dir, options = {}) {
       if (cut) tooNested(d.rule, file, cut);
       for (const h of hits) {
         if (h.notChecked) { report.notChecked.push({ what: `${d.rule} at ${file.rel}:${h.line}`, reason: h.notChecked }); continue; }
-        const ign = ignores.find((e) => e.rule === d.rule && (!e.path || file.rel === e.path || file.rel.startsWith(e.path.replace(/\/?$/, '/'))) && (!e.until || e.until >= today));
-        if (ign) { report.suppressed.push({ rule: d.rule, file: file.rel, line: h.line, reason: ign.reason }); continue; }
+        if (ignored(d.rule, file.rel, h.line)) continue;
         const key = `${d.rule} ${h.line} ${file.rel}`; if (seen.has(key)) continue; seen.add(key);
         addFinding(report, { rule: d.rule, file: file.rel, line: h.line, evidence: h.evidence });
+        if (h.table) ownerless.set(report.findings[report.findings.length - 1], h.table);
+      }
+    }
+  }
+  // FR-O01 across migrations. Every SQL file is read, in path order (migration tools name them so they
+  // sort in the order they run), and the owner columns of each table are replayed: a CREATE TABLE sets
+  // them, ALTER TABLE adds, drops or renames them. A table without an owner column in one file and
+  // with one at the end is not reported; a table of files created with one, whose owner columns are
+  // all dropped later, is, at the last DROP (06 on PR 2, O3). Down migrations (*.down.sql, down.sql)
+  // undo, so they are not replayed.
+  if (detectors.some((d) => d.rule === 'FR-O01')) {
+    const sqlFiles = files.filter((f) => f.kind === 'sql' && !/(?:^|[/._-])down\.sql$/i.test(f.rel)).sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+    const tables = new Map();
+    for (const f of sqlFiles) {
+      const t = sqlViews(f.text).text;
+      for (const e of ownerEvents(t)) {
+        if (e.kind === 'create') { tables.set(e.table, { owners: new Set(e.owners), dropped: null, created: true }); continue; }
+        const entry = tables.get(e.table) ?? tables.set(e.table, { owners: new Set(), dropped: null }).get(e.table);
+        if (e.kind === 'add') entry.owners.add(e.column);
+        else if (entry.owners.delete(e.column)) entry.dropped = entry.owners.size ? null : { file: f.rel, line: lineAt(t, e.at), column: e.column };
+      }
+    }
+    report.findings = report.findings.filter((f) => !(ownerless.has(f) && tables.get(ownerless.get(f))?.owners.size));
+    if (detectors.some((d) => d.id === 'FR-O01/sql')) {
+      const reported = new Set([...ownerless].filter(([f]) => report.findings.includes(f)).map(([, table]) => table));
+      for (const [table, { owners, dropped, created }] of tables) {
+        if (!created || owners.size || !dropped || reported.has(table) || ignored('FR-O01', dropped.file, dropped.line)) continue;
+        addFinding(report, { rule: 'FR-O01', file: dropped.file, line: dropped.line, evidence: `table ${table} had an owner or workspace column, and ${dropped.column}, the last of them, is dropped here; nothing adds one back` });
       }
     }
   }

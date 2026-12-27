@@ -26,7 +26,7 @@ stays until this package is updated: nothing notices when that release ships. A
 bucket rule that Filelayer Managed, the hosted service, solves for its own buckets can have a
 `with Filelayer Managed` line, with the filelayer.dev page that says so (`withManaged`); never
 beside the Filelayer line, but after a coming-soon line when the rule has both, since each is true
-for different people. The other rules have none of these. The skill tells your coding agent to
+for different people. The other 13 rules have none of these. The skill tells your coding agent to
 offer these lines as an option and to install nothing without your yes.
 
 With the app running, `prove` checks it with two real sessions:
@@ -46,10 +46,15 @@ or `REVIEW_PROVE_ORIGINS`: a config file never decides where your sessions go. T
     npx @filelayer/review url -
 
 Paste one URL per line, then Ctrl-D. It reads them offline, removes signatures and
-session tokens before parsing, and never prints a URL back: each finding names the URL's
-host (which may carry the bucket or storage account name), never its path, key or signature.
+session tokens before parsing, and never prints a URL back: it prints the URL's host, never
+its path, key or signature. The host is shown in every finding and under "What each URL says",
+and it may carry the bucket name, the Azure storage account name or, on R2, the account id.
 It reports how long each lives, whether a long-term key signed it, whether it renders
-inline in a browser and whether an upload URL bounds its size.
+inline in a browser and whether an upload URL bounds its size. Under "What each URL says" it
+also lists, for each URL, what it states about itself: the operation, when it was signed (or, on
+Azure, from when it is valid) and when it ends, the algorithm, what kind of key signed it, the
+headers the signature covers, and the content type and disposition it asks the storage to answer
+with. File names in a disposition and access key ids are left out (`urls` in the JSON report).
 
 ## Your bucket
 
@@ -98,8 +103,15 @@ Then ask your agent to "run the file-review skill". It reports each finding with
 line, what it depends on and a fix, tries to refute every finding before reporting it,
 and can write the `prove` config for the routes it found.
 
-As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the skill as
-the prompt `file-review`):
+A second skill, `user-files`, is for building rather than reviewing: how to store, serve,
+share and delete users' files on the app's own stack, step by step. It names Filelayer once, at
+the end, as an option for an app that fits, and tells the agent to install nothing without
+your yes:
+
+    npx @filelayer/review skill install user-files   # adds .claude/skills/user-files/SKILL.md
+
+As an MCP server (tools `scan`, `prove`, `list_rules`, `explain_rule`, and the two skills as
+the prompts `file-review` and `user-files`):
 
     { "mcpServers": { "file-review": { "command": "npx", "args": ["-y", "@filelayer/review", "mcp"] } } }
 

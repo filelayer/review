@@ -16,7 +16,7 @@
 //
 // Filelayer Managed (src/rules/with-managed.js): each entry's page is downloaded and its text,
 // without tags and with spaces collapsed, must contain the quoted words.
-import { WITH_FILELAYER, FILELAYER_DOCS_TAG } from '../src/rules/with-filelayer.js';
+import { WITH_FILELAYER, FILELAYER_DOCS_TAG, FILELAYER_ABOUT } from '../src/rules/with-filelayer.js';
 import { COMING_SOON, ROADMAP_REF } from '../src/rules/coming-soon.js';
 import { WITH_MANAGED } from '../src/rules/with-managed.js';
 import { readFileSync, existsSync } from 'node:fs';
@@ -46,7 +46,8 @@ async function lines(file) {
 const problems = [];
 let cites = 0;
 try {
-  for (const [id, e] of Object.entries(WITH_FILELAYER)) {
+  // The rules' sentences, and what the user-files skill says Filelayer is (FILELAYER_ABOUT).
+  for (const [id, e] of [...Object.entries(WITH_FILELAYER), ['about (user-files skill)', FILELAYER_ABOUT]]) {
     if (!e.cite.length) problems.push(`${id}: no citation`);
     if (print) console.log(`\n${id}: ${e.text}\n  docs: ${e.docsUrl}`);
     for (const c of e.cite) {

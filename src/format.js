@@ -1,6 +1,7 @@
 // JSON, SARIF 2.1.0 and Markdown renderings of a report. Text lives in report.js.
 import { ruleById } from './rules/registry.js';
 import { withFilelayerLine, withManagedLine, comingSoonLine } from './report.js';
+import { inspectLines } from './url/inspect.js';
 
 export const renderJson = (r) => JSON.stringify(r, null, 2) + '\n';
 
@@ -56,6 +57,11 @@ export function renderMarkdown(r) {
   if (r.proofs?.length) {
     out.push('### Checks run against the app', '', '| Result | Check | Request | Answer |', '|---|---|---|---|');
     for (const p of r.proofs) out.push(`| ${p.result}${p.rule ? ` ${p.rule}` : ''} | ${p.check} | ${p.request ? `\`${p.request}\` as ${p.as}` : ''} | ${p.answer ?? ''} |`);
+    out.push('');
+  }
+  if (r.urls?.length) {
+    out.push('### What each URL says', '');
+    for (const i of r.urls) { const [head, ...rest] = inspectLines(i); out.push(`- ${head}`, ...rest.map((l) => `  - ${l.trim()}`)); }
     out.push('');
   }
   out.push(`Checked: ${r.checked.join('; ')}`, '');

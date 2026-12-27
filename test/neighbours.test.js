@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { DETECTORS, runOn } from '../src/scan/detectors.js';
 import { listFixtures } from './fixtures.js';
 
-const KIND = { ts: 'js', tsx: 'js', js: 'js', py: 'python', tf: 'terraform', json: 'json', yaml: 'yaml', sql: 'sql', rules: 'firebase' };
+const KIND = { ts: 'js', tsx: 'js', js: 'js', py: 'python', tf: 'terraform', json: 'json', yaml: 'yaml', sql: 'sql', rules: 'firebase', prisma: 'prisma' };
 const fixtures = listFixtures().map((f) => ({ ...f, lang: KIND[f.name.split('.').pop()], text: readFileSync(f.path, 'utf8').trimEnd() }));
 const read = (d, lang, text) => { const r = runOn(d.run, { rel: 'x', kind: lang, text }); assert.equal(r.cut, null); return r.hits.filter((h) => !h.notChecked); };
 const SEPARATOR = { yaml: '\n---\n' };

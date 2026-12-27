@@ -4,7 +4,7 @@
 //
 // Fields:
 //   id         stable, never reused (FR-<category letter><two digits>)
-//   category   access | bucket | url | link | cors | type | proof
+//   category   access | ownership | bucket | url | link | cors | type | proof
 //   title      one line, what is wrong
 //   severity   high | medium | low
 //   detector   which form can raise it: static (the CLI reading files), skill (a coding agent
@@ -180,16 +180,39 @@ export const RULES = [
     title: 'Share tokens or file ids are generated with a guessable source',
     why: 'Math.random, timestamps and counters can be predicted or enumerated, so links and ids can be found without being given.',
     falsePositives: 'The value is not used as an access secret anywhere.',
-    fix: 'Generate tokens with a cryptographic source (crypto.randomBytes, crypto.randomUUID) and at least 128 bits.',
+    fix: 'Generate tokens with a cryptographic source (crypto.randomBytes, crypto.randomUUID) and at least 122 random bits, as crypto.randomUUID gives.',
+  },
+
+  // Ownership: whose each file is, so one customer's files cannot mix with another's.
+  {
+    id: 'FR-O01', category: 'ownership', severity: 'medium', detector: ['static'], claims: 'suspected',
+    title: 'A table of user files has no column for its owner or workspace',
+    why: 'When a file row does not say whose it is, every check of who may read, list or delete it has to be rebuilt from somewhere else, and one forgotten join shows one customer\'s files to another. Nor can you list or delete everything of one customer when they leave.',
+    falsePositives: 'Ownership is kept in another table every query joins (a file_permissions or folder table), the files belong to the whole app (public assets, templates), or a later migration this scan did not see adds the column.',
+    fix: 'Add a not-null column for the workspace (or tenant) and one for the user who uploaded, fill them from the session when the row is created, and index the workspace column.',
+  },
+  {
+    id: 'FR-O02', category: 'ownership', severity: 'medium', detector: ['static'], claims: 'suspected',
+    title: 'An upload\'s storage key has nothing of the owner or workspace in it',
+    why: 'Objects of every customer then sit side by side under one prefix: a key built from the file name lets two users overwrite each other, and with no workspace prefix you cannot list, move, limit or delete one customer\'s objects without reading your database for each key.',
+    falsePositives: 'The key is a random id the database maps to an owner, and the app never lists or deletes by prefix; or the bucket holds only public assets.',
+    fix: 'Start every key with the workspace (or tenant) id and end it with a random id the server chooses (at least 122 random bits, as crypto.randomUUID gives): for example `${workspaceId}/${randomUUID()}`. Keep the file name in the database, not in the key.',
+  },
+  {
+    id: 'FR-O03', category: 'ownership', severity: 'high', detector: ['static'], claims: 'suspected',
+    title: 'User files are listed with no owner or workspace in the filter',
+    why: 'A listing that does not filter by the caller\'s workspace or user returns every customer\'s files, names and sizes included, to whoever can call it.',
+    falsePositives: 'The route is for staff only and checks that, the filter is built by a helper named otherwise, or the rows are public.',
+    fix: 'Filter every listing of files by the workspace (and, for private files, the user) taken from the session, never from the request.',
   },
 
   // CORS.
   {
     id: 'FR-C01', category: 'cors', severity: 'high', detector: ['static', 'storage'], claims: 'confirmed',
-    title: 'Bucket CORS lets any origin write',
-    why: 'Any website can drive a visitor\'s browser to upload into your bucket with URLs your app signed.',
-    falsePositives: 'None that keeps the wildcard: list your app\'s origins instead.',
-    fix: 'List your app\'s origins in AllowedOrigins for PUT, POST and DELETE.',
+    title: 'Bucket CORS open to any origin allows more than signed uploads need',
+    why: 'Reported for bucket CORS open to any origin with a write method, unless the rule allows only PUT, with a closed list of headers, no credentials and no exposed header but ETag, and no other rule open to any origin allows anything else (FR-C03). With any other method, HEAD included, a header wildcard (also inside a name, like x-amz-*), credentials, other exposed headers, or a second rule open to any origin that allows GET or HEAD, any website can drive a visitor\'s browser to do more in your bucket than upload with a URL your app signed. A list the reader cannot read as literal names, such as a variable, a template or a single string, counts as open.',
+    falsePositives: 'None that keeps the wildcard with those extras: list your app\'s origins instead.',
+    fix: 'List your app\'s origins in AllowedOrigins, or keep "*" with only PUT, a closed list of headers, no credentials and no exposed header but ETag.',
   },
   {
     id: 'FR-C02', category: 'cors', severity: 'high', detector: ['static', 'prove'], claims: 'suspected',
@@ -197,6 +220,14 @@ export const RULES = [
     why: 'Any website a signed-in user visits can call your file routes as that user and read the answers.',
     falsePositives: 'The reflected origin is checked against a fixed list before it is echoed.',
     fix: 'Echo only origins from a fixed list, and never combine a wildcard or a reflected origin with credentials.',
+  },
+
+  {
+    id: 'FR-C03', category: 'cors', severity: 'low', detector: ['static', 'storage'], claims: 'confirmed',
+    title: 'Bucket CORS open to any origin allows only PUT, with a closed list of headers',
+    why: 'Bucket CORS open to any origin that allows only PUT, with a closed list of headers, no credentials and no exposed header but ETag, and no other rule open to any origin that allows anything but PUT, is what signed uploads from a browser need: a page on any website can upload only with a URL your app signed. Shown as information, not as a problem; the finding names the headers allowed.',
+    falsePositives: 'Uploads go straight from the browser to the bucket, which is what this rule allows.',
+    fix: 'Nothing is required. To narrow it, list your app\'s own origins in AllowedOrigins instead of "*".',
   },
 
   // Content types served inline.
@@ -274,6 +305,7 @@ export const CATEGORIES = {
   link: 'Share links: expiry and revocation',
   cors: 'CORS',
   type: 'Content types served inline',
+  ownership: 'Whose each file is: owner and workspace in rows, keys and listings',
   proof: 'Proof with two real sessions against the running app',
 };
 

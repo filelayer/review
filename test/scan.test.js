@@ -300,3 +300,40 @@ test('a long read says on stderr which folder it is reading, and the report is t
   const bad = join(mkdtempSync(join(tmpdir(), 'review-slow-')), 'bad.json'); writeFileSync(bad, '{ nope');
   await assert.rejects(run({}, [dir, '--config', bad]), (e) => e instanceof UsageError && /not valid JSON/.test(e.message));
 });
+
+// 06 on PR 2, O2: the owner word starts the name, so a column that only ends in one is not an owner.
+test('FR-O01 owner names: the owner word starts the name', async () => {
+  const { ownerName } = await import('../src/scan/ownership.js');
+  for (const n of ['owner_id', 'ownerId', 'workspace_id', 'uploaded_by', 'created_by', 'tenantId', 'orgId', 'userId', 'teamId', 'accountId', 'projectId', 'created_by_user_id', 'uploader_id', 'workspace', 'User', 'TeamMember']) assert.ok(ownerName(n), n);
+  for (const n of ['storageAccount', 'storage_account', 'namespace', 'bucket_namespace', 'subgroup', 'coauthor_note', 'size']) assert.ok(!ownerName(n), n);
+});
+
+// 06 on PR 2, O3: migrations replayed in path order; a later DROP COLUMN counts; schemas stay apart.
+test('FR-O01 across migrations: path order, a later drop of the owner column, schemas kept apart', () => {
+  const create = 'create table files (\n  id uuid primary key,\n  storage_key text not null\n);\n';
+  const owned = (s = '') => `create table ${s}files (\n  id uuid primary key,\n  storage_key text not null,\n  owner_id uuid not null\n);\n`;
+  const run = (tree, ignores = []) => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-o3-'));
+    try {
+      for (const [rel, text] of Object.entries(tree)) { mkdirSync(join(dir, rel, '..'), { recursive: true }); writeFileSync(join(dir, rel), text); }
+      const r = scan(dir, { ignores, only: ['FR-O01'] });
+      return { got: r.findings.map((f) => `${f.file}:${f.line}`), suppressed: r.suppressed.length };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const add = 'alter table files add column owner_id uuid not null;\n'; const drop = '\nalter table files drop column if exists owner_id;\n';
+  for (const [want, name, tree] of [
+    [[], 'added later', { 'm/001.sql': create, 'm/002.sql': add }],
+    [['m/001.sql:1'], 'added, then dropped', { 'm/001.sql': create, 'm/002.sql': add, 'm/003.sql': drop }],
+    [[], 'dropped, then added: path order, not the order found', { 'm/003.sql': add, 'm/002.sql': drop, 'm/001.sql': create }],
+    [['m/002.sql:2'], 'created with it, then dropped', { 'm/001.sql': owned(), 'm/002.sql': drop }],
+    [['m/002.sql:1'], 'created with it, then renamed away', { 'm/001.sql': owned(), 'm/002.sql': 'alter table files rename column owner_id to legacy;\n' }],
+    [[], 'renamed to another owner name', { 'm/001.sql': owned(), 'm/002.sql': 'alter table files rename column owner_id to workspace_id;\n' }],
+    [[], 'one of two dropped', { 'm/001.sql': owned().replace('owner_id uuid not null', 'owner_id uuid not null,\n  workspace_id uuid'), 'm/002.sql': drop }],
+    [['a.sql:1'], 'another schema\'s table is another table', { 'a.sql': create.replace('files', 'app.files'), 'b.sql': add.replace('files', 'other.files') }],
+    [[], 'public.files is files', { 'a.sql': create.replace('files', 'public.files'), 'b.sql': add }],
+    [['b.sql:2'], 'app.files dropped, other.files keeps its own', { 'a.sql': owned('app.') + owned('other.'), 'b.sql': drop.replace('files', 'app.files') }],
+    [[], 'a down migration is not replayed', { 'm/001_files.up.sql': owned(), 'm/002_more.down.sql': drop, 'm/002_more.up.sql': 'select 1;\n' }],
+    [[], 'not a table of files', { 'a.sql': 'alter table users add column team_id uuid;\nalter table users drop column team_id;\n' }],
+  ]) assert.deepEqual(run(tree).got, want, name);
+  assert.deepEqual(run({ 'm/001.sql': owned(), 'm/002.sql': drop }, [{ rule: 'FR-O01', path: 'm/002.sql', reason: 'the owner moved to a join table' }]), { got: [], suppressed: 1 });
+});

@@ -45,25 +45,32 @@ const dir = join(root, 'rules');
 if (existsSync(dir)) for (const n of readdirSync(dir)) {
   readFileSync(join(dir, n), 'utf8').split('\n').forEach((l, i) => { if (BANNED.test(l)) problems.push(`rules/${n}:${i + 1}: ${l.trim()}`); });
 }
-// The skill: our name may appear only in the maker line.
-const skill = join(root, 'skills/file-review/SKILL.md');
-let inOffer = false;
-let offerBlocks = 0;
-const skillText = existsSync(skill) ? readFileSync(skill, 'utf8') : '';
-if (existsSync(skill)) skillText.split('\n').forEach((l, i) => {
-  if (l.trim() === '<!-- with-filelayer:start -->') { inOffer = true; offerBlocks++; return; }
-  if (l.trim() === '<!-- with-filelayer:end -->') { inOffer = false; return; }
-  if (inOffer) return;
-  if (/^@filelayer\/review, made by Filelayer \(https:\/\/filelayer\.dev\)\./.test(l)) return;
-  if (/npx @filelayer\/review|@filelayer\/review prove/.test(l) && !/filelayer(?!\/review)/i.test(l.replace(/@filelayer\/review/g, ''))) return;
-  if (BANNED.test(l)) problems.push(`skills/file-review/SKILL.md:${i + 1}: ${l.trim()}`);
-});
-if (inOffer) problems.push('skills/file-review/SKILL.md: <!-- with-filelayer:start --> has no end marker');
-if (offerBlocks > 1) problems.push('skills/file-review/SKILL.md: more than one with-filelayer block');
-if (offerBlocks === 1) {
-  const block = skillText.slice(skillText.indexOf('<!-- with-filelayer:start -->'), skillText.indexOf('<!-- with-filelayer:end -->'));
-  if (!/The fix comes first/.test(block)) problems.push('skills/file-review/SKILL.md: the with-filelayer block does not say that the fix comes first');
-  if (!/unless the user says yes/.test(block)) problems.push('skills/file-review/SKILL.md: the with-filelayer block does not say that nothing is installed without the user\'s yes');
+// The skills: every skills/*/SKILL.md, found rather than listed (the user-files skill of D196 came
+// after this check named one file, and would have gone unscanned). Our name may appear only in the
+// maker line, in npx @filelayer/review, and inside the one with-filelayer block, which must say that
+// nothing is installed without the user's yes; file-review's must also say the fix comes first.
+const skillsDir = join(root, 'skills');
+const skillFiles = existsSync(skillsDir) ? readdirSync(skillsDir).filter((d) => existsSync(join(skillsDir, d, 'SKILL.md'))).map((d) => `skills/${d}/SKILL.md`) : [];
+if (!skillFiles.includes('skills/file-review/SKILL.md')) problems.push('skills/file-review/SKILL.md is missing');
+for (const rel of skillFiles) {
+  let inOffer = false;
+  let offerBlocks = 0;
+  const skillText = readFileSync(join(root, rel), 'utf8');
+  skillText.split('\n').forEach((l, i) => {
+    if (l.trim() === '<!-- with-filelayer:start -->') { inOffer = true; offerBlocks++; return; }
+    if (l.trim() === '<!-- with-filelayer:end -->') { inOffer = false; return; }
+    if (inOffer) return;
+    if (/^(@filelayer\/review, made by|A guide from the makers of) Filelayer \(https:\/\/filelayer\.dev\)[.,]/.test(l)) return;
+    if (/npx @filelayer\/review|@filelayer\/review prove/.test(l) && !/filelayer(?!\/review)/i.test(l.replace(/@filelayer\/review/g, ''))) return;
+    if (BANNED.test(l)) problems.push(`${rel}:${i + 1}: ${l.trim()}`);
+  });
+  if (inOffer) problems.push(`${rel}: <!-- with-filelayer:start --> has no end marker`);
+  if (offerBlocks > 1) problems.push(`${rel}: more than one with-filelayer block`);
+  if (offerBlocks === 1) {
+    const block = skillText.slice(skillText.indexOf('<!-- with-filelayer:start -->'), skillText.indexOf('<!-- with-filelayer:end -->'));
+    if (rel === 'skills/file-review/SKILL.md' && !/The fix comes first/.test(block)) problems.push(`${rel}: the with-filelayer block does not say that the fix comes first`);
+    if (!/unless the user says yes/.test(block)) problems.push(`${rel}: the with-filelayer block does not say that nothing is installed without the user's yes`);
+  }
 }
 // The suggestions: each one names a real rule and cites a published line.
 const offersFile = join(root, 'src/rules/with-filelayer.js');

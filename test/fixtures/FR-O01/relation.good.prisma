@@ -1,0 +1,6 @@
+model Upload {
+  id   String @id @default(cuid())
+  path String
+  by   User   @relation(fields: [byId], references: [id])
+  byId String
+}

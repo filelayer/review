@@ -11,8 +11,9 @@
 //
 // Rules Filelayer does not solve have no entry, on purpose: FR-A04, FR-A05 and FR-P04 (the app's
 // resolveActor still decides), FR-B01, FR-B02, FR-B04, FR-B06 (keeping the bucket private is the
-// app's job), FR-B08, FR-C01, FR-C02, FR-P06, FR-L03, FR-U04 (Filelayer also takes the declared
-// type), FR-U05, FR-U06, and FR-T02: with the default delivery the download is served by storage,
+// app's job), FR-B08, FR-C01, FR-C02, FR-C03, FR-P06, FR-L03, FR-U04 (Filelayer also takes the declared
+// type), FR-U05, FR-U06, FR-O01, FR-O02 and FR-O03 (no sentence of the published docs checked for
+// them yet, D196 item 7), and FR-T02: with the default delivery the download is served by storage,
 // and nothing in the published package makes it carry nosniff (02, 27 December 2026).
 
 export const FILELAYER_INSTALL = 'npm install filelayer@next';
@@ -196,3 +197,21 @@ export function withFilelayer(ruleId) {
 /** Every entry with its citations, for the checks. */
 export const WITH_FILELAYER = Object.fromEntries(Object.entries(ENTRIES).map(([id, e]) => [id, { ...e, docsUrl: `${FILES[e.doc[0]]}#${e.doc[1]}` }]));
 export const FILELAYER_DOC_FILES = FILES;
+
+// What Filelayer is and what it needs, for the neutral user-files skill (D196 item 4): the skill
+// may mention Filelayer once, as an option, only for an app that fits this. Every clause is a line
+// of the README at FILELAYER_DOCS_TAG; the citation tool checks them with the entries above.
+export const FILELAYER_ABOUT = {
+  text: 'The file layer for SaaS applications: private user files per workspace, with direct uploads, listing, downloads, share links, public assets and trash, and the access check and the audit record built in. It runs in your app, on your Postgres and an S3-compatible bucket (tested on Cloudflare R2). Its `init` command detects Next.js or Express. It is a pre-release of 1.0, and until 1.0.0 any alpha may change the API, the schema or a format.',
+  doc: ['README.md', 'filelayer'],
+  cite: [
+    { file: 'README.md', line: 3, quote: 'The file layer for SaaS applications. Private user files per workspace:' },
+    { file: 'README.md', line: 4, quote: 'direct uploads, listing, downloads, share links, public assets and trash, with' },
+    { file: 'README.md', line: 5, quote: 'the access check and the audit record built in. It runs in your app, on your' },
+    { file: 'README.md', line: 6, quote: 'Postgres and an S3-compatible bucket (tested on Cloudflare R2).' },
+    { file: 'README.md', line: 8, quote: 'This is a pre-release of 1.0, published under the `next` dist-tag.' },
+    { file: 'README.md', line: 20, quote: 'Until 1.0.0, any alpha may change the API, the schema or a format.' },
+    { file: 'README.md', line: 32, quote: '`init` detects your framework (Next.js or Express)' },
+  ],
+};
+FILELAYER_ABOUT.docsUrl = `${FILES[FILELAYER_ABOUT.doc[0]]}#${FILELAYER_ABOUT.doc[1]}`;

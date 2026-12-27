@@ -7,7 +7,7 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "tool": { "type": "object", "required": ["name", "version", "maker"] },
-    "target": { "type": "object", "required": ["kind"], "properties": { "kind": { "enum": ["code", "app", "url"] } } },
+    "target": { "type": "object", "required": ["kind"], "properties": { "kind": { "enum": ["code", "app", "url", "storage"] } } },
     "checked": { "type": "array", "items": { "type": "string" } },
     "notChecked": { "type": "array", "items": { "type": "object", "required": ["what", "reason"] } },
     "findings": {
@@ -20,7 +20,7 @@
           { "not": { "required": ["withFilelayer", "withManaged"] } }
         ],
         "properties": {
-          "rule": { "type": "string", "pattern": "^FR-[ABULCTP][0-9]{2}$" },
+          "rule": { "type": "string", "pattern": "^FR-[ABOULCTP][0-9]{2}$" },
           "status": { "enum": ["confirmed", "suspected"] },
           "severity": { "enum": ["high", "medium", "low"] },
           "title": { "type": "string" },
@@ -59,6 +59,32 @@
               "roadmap": { "type": "string", "format": "uri" }
             }
           }
+        }
+      }
+    },
+    "urls": {
+      "description": "Only in url reports: what each pasted URL states about itself, with signatures, session tokens, paths, access key ids and file names left out. A field the URL does not state is null.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "provider"],
+        "properties": {
+          "label": { "type": "string" },
+          "provider": { "type": ["string", "null"] },
+          "host": { "type": "string" },
+          "operation": { "type": ["string", "null"] },
+          "signedAt": { "type": ["string", "null"] },
+          "startsAt": { "type": ["string", "null"] },
+          "expiresAt": { "type": ["string", "null"] },
+          "lifetimeSeconds": { "type": ["integer", "null"] },
+          "secondsLeft": { "type": ["integer", "null"] },
+          "algorithm": { "type": ["string", "null"] },
+          "key": { "type": ["string", "null"] },
+          "signedHeaders": { "type": ["array", "null"], "items": { "type": "string" } },
+          "answerContentType": { "type": ["string", "null"] },
+          "answerDisposition": { "enum": ["inline", "attachment", "other", null] },
+          "removed": { "type": "array", "items": { "type": "string" } },
+          "problem": { "type": "string" }
         }
       }
     },
