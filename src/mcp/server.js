@@ -40,11 +40,11 @@ const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 export async function handle(msg, options = {}) {
   // A message that is not a JSON object is an invalid request, answered with id null (JSON-RPC 2.0).
-  if (!isObject(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request: a message is a JSON object' } };
+  if (!isObject(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request: a message must be a JSON object' } };
   const { id, method } = msg;
   const reply = (result) => (id === undefined ? null : { jsonrpc: '2.0', id, result });
   const fail = (code, message) => (id === undefined ? null : { jsonrpc: '2.0', id, error: { code, message } });
-  if (msg.params !== undefined && !isObject(msg.params)) return fail(-32602, 'invalid params: params is an object');
+  if (msg.params !== undefined && !isObject(msg.params)) return fail(-32602, 'invalid params: params must be an object');
   const params = msg.params ?? {};
   switch (method) {
     case 'initialize':

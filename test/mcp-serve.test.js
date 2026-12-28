@@ -48,3 +48,9 @@ test('a notification without id gets no answer, even a malformed one with an obj
   const r = await run(['{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","method":"tools/call","params":null}', ping(4)]);
   assert.deepEqual(r.map((x) => x.id), [4]);
 });
+
+test('the error messages say what is required, not what was received', async () => {
+  const r = await run(['null', '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":[1]}']);
+  assert.equal(r[0].error.message, 'invalid request: a message must be a JSON object');
+  assert.equal(r[1].error.message, 'invalid params: params must be an object');
+});
