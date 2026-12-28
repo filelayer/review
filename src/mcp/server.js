@@ -36,10 +36,16 @@ export const TOOLS = [
 
 const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
+const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
+
 export async function handle(msg, options = {}) {
-  const { id, method, params = {} } = msg;
+  // A message that is not a JSON object is an invalid request, answered with id null (JSON-RPC 2.0).
+  if (!isObject(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request: a message is a JSON object' } };
+  const { id, method } = msg;
   const reply = (result) => (id === undefined ? null : { jsonrpc: '2.0', id, result });
   const fail = (code, message) => (id === undefined ? null : { jsonrpc: '2.0', id, error: { code, message } });
+  if (msg.params !== undefined && !isObject(msg.params)) return fail(-32602, 'invalid params: params is an object');
+  const params = msg.params ?? {};
   switch (method) {
     case 'initialize':
       return reply({ protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {}, prompts: {} }, serverInfo: { name: pkg.name, version: pkg.version }, instructions: 'File-security review for any app. Made by Filelayer (https://filelayer.dev), free and open source. No telemetry. Only prove uses the network, to reach the app under test.' });
@@ -84,7 +90,7 @@ export async function handle(msg, options = {}) {
   }
 }
 
-export function serve(input = process.stdin, output = process.stdout) {
+export function serve(input = process.stdin, output = process.stdout, { handler = handle } = {}) {
   // One message at a time, answered in the order received; closing stdin waits for the last answer.
   const rl = createInterface({ input, terminal: false });
   let queue = Promise.resolve();
@@ -93,7 +99,13 @@ export function serve(input = process.stdin, output = process.stdout) {
     queue = queue.then(async () => {
       let msg;
       try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); return; }
-      const res = await handle(msg);
+      // Whatever one message does, the server answers it and goes on to the next: a throw here would
+      // stop every answer after it, so it becomes an internal error for that message alone.
+      let res;
+      try { res = await handler(msg); } catch (e) {
+        const id = isObject(msg) && msg.id !== undefined ? msg.id : null;
+        res = { jsonrpc: '2.0', id, error: { code: -32603, message: `internal error: ${e?.message ?? e}` } };
+      }
       if (res) output.write(JSON.stringify(res) + '\n');
     });
   });
