@@ -90,24 +90,30 @@ export async function handle(msg, options = {}) {
   }
 }
 
-export function serve(input = process.stdin, output = process.stdout, { handler = handle } = {}) {
+export function serve(input = process.stdin, output = process.stdout, { handler = handle, log = (t) => process.stderr.write(t + '\n') } = {}) {
   // One message at a time, answered in the order received; closing stdin waits for the last answer.
   const rl = createInterface({ input, terminal: false });
   let queue = Promise.resolve();
+  // Whatever one message does, the server answers it and goes on to the next. Handling it and
+  // writing its answer are both inside the try, so a throw in either becomes an internal error for
+  // that message alone; the client gets a fixed phrase and the detail goes to stderr. The .catch on
+  // each link keeps the queue resolved even if writing that error fails too, so the next message
+  // still runs and closing stdin still ends the server.
+  const answer = async (line) => {
+    let msg;
+    try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); return; }
+    const id = isObject(msg) && msg.id !== undefined && (typeof msg.id === 'string' || typeof msg.id === 'number') ? msg.id : null;
+    try {
+      const res = await handler(msg);
+      if (res) output.write(JSON.stringify(res) + '\n');
+    } catch (e) {
+      log(`filelayer-review mcp: internal error on message ${JSON.stringify(id)}: ${e?.stack ?? e}`);
+      output.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message: 'internal error' } }) + '\n');
+    }
+  };
   rl.on('line', (line) => {
     if (!line.trim()) return;
-    queue = queue.then(async () => {
-      let msg;
-      try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); return; }
-      // Whatever one message does, the server answers it and goes on to the next: a throw here would
-      // stop every answer after it, so it becomes an internal error for that message alone.
-      let res;
-      try { res = await handler(msg); } catch (e) {
-        const id = isObject(msg) && msg.id !== undefined ? msg.id : null;
-        res = { jsonrpc: '2.0', id, error: { code: -32603, message: `internal error: ${e?.message ?? e}` } };
-      }
-      if (res) output.write(JSON.stringify(res) + '\n');
-    });
+    queue = queue.then(() => answer(line)).catch((e) => log(`filelayer-review mcp: could not answer a message: ${e?.stack ?? e}`));
   });
   return new Promise((r) => rl.on('close', () => queue.then(r)));
 }
