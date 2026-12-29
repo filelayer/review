@@ -4,7 +4,7 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased
+## 0.3.1
 
 - The MCP server answers every message and goes on to the next. In 0.3.0 a line that was valid JSON
   but not a request object, such as `null`, or `params: null` on `tools/call` or `prompts/get`,
