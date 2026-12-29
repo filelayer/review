@@ -4,6 +4,16 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- The MCP server answers every message and goes on to the next. In 0.3.0 a line that was valid JSON
+  but not a request object, such as `null`, or `params: null` on `tools/call` or `prompts/get`,
+  stopped the server, and the requests sent after it were never answered. Now a message that is not
+  a JSON object is answered as an invalid request (-32600, id null), `params` that is not an object
+  as invalid params (-32602), and an error while handling one request, or while writing its answer,
+  as an internal error (-32603) for that request alone, with the detail on stderr. A bare number,
+  array or string, which got no answer at all, now gets -32600.
+
 ## 0.3.0
 
 - Three rules on whose each file is, all suspected, read by `scan`: FR-O01, medium, a table of

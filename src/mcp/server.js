@@ -36,10 +36,16 @@ export const TOOLS = [
 
 const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
+const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x);
+
 export async function handle(msg, options = {}) {
-  const { id, method, params = {} } = msg;
+  // A message that is not a JSON object is an invalid request, answered with id null (JSON-RPC 2.0).
+  if (!isObject(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request: a message must be a JSON object' } };
+  const { id, method } = msg;
   const reply = (result) => (id === undefined ? null : { jsonrpc: '2.0', id, result });
   const fail = (code, message) => (id === undefined ? null : { jsonrpc: '2.0', id, error: { code, message } });
+  if (msg.params !== undefined && !isObject(msg.params)) return fail(-32602, 'invalid params: params must be an object');
+  const params = msg.params ?? {};
   switch (method) {
     case 'initialize':
       return reply({ protocolVersion: params.protocolVersion ?? '2025-06-18', capabilities: { tools: {}, prompts: {} }, serverInfo: { name: pkg.name, version: pkg.version }, instructions: 'File-security review for any app. Made by Filelayer (https://filelayer.dev), free and open source. No telemetry. Only prove uses the network, to reach the app under test.' });
@@ -84,18 +90,30 @@ export async function handle(msg, options = {}) {
   }
 }
 
-export function serve(input = process.stdin, output = process.stdout) {
+export function serve(input = process.stdin, output = process.stdout, { handler = handle, log = (t) => process.stderr.write(t + '\n') } = {}) {
   // One message at a time, answered in the order received; closing stdin waits for the last answer.
   const rl = createInterface({ input, terminal: false });
   let queue = Promise.resolve();
+  // Whatever one message does, the server answers it and goes on to the next. Handling it and
+  // writing its answer are both inside the try, so a throw in either becomes an internal error for
+  // that message alone; the client gets a fixed phrase and the detail goes to stderr. The .catch on
+  // each link keeps the queue resolved even if writing that error fails too, so the next message
+  // still runs and closing stdin still ends the server.
+  const answer = async (line) => {
+    let msg;
+    try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); return; }
+    const id = isObject(msg) && msg.id !== undefined && (typeof msg.id === 'string' || typeof msg.id === 'number') ? msg.id : null;
+    try {
+      const res = await handler(msg);
+      if (res) output.write(JSON.stringify(res) + '\n');
+    } catch (e) {
+      log(`filelayer-review mcp: internal error on message ${JSON.stringify(id)}: ${e?.stack ?? e}`);
+      output.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message: 'internal error' } }) + '\n');
+    }
+  };
   rl.on('line', (line) => {
     if (!line.trim()) return;
-    queue = queue.then(async () => {
-      let msg;
-      try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); return; }
-      const res = await handle(msg);
-      if (res) output.write(JSON.stringify(res) + '\n');
-    });
+    queue = queue.then(() => answer(line)).catch((e) => log(`filelayer-review mcp: could not answer a message: ${e?.stack ?? e}`));
   });
   return new Promise((r) => rl.on('close', () => queue.then(r)));
 }
