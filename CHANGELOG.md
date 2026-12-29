@@ -4,6 +4,18 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- The sentences on how Filelayer solves a finding now cite filelayer 1.0.0-alpha.6, the version on
+  npm's next tag, line by line, and their links point at that release's docs. Three changed with
+  what alpha.6 says. FR-A02: an upload is started by uploads.create, whose answer is either requests
+  signed to the bucket (s3(), Filelayer Managed) or requests to the app's mounted handler for a
+  store that does not sign. FR-T01: with delivery set to proxy downloads stream through the
+  handler, and Filelayer Managed serves them from its own content domain. FR-L02 and FR-P05: self-hosted
+  with delivery set to proxy, a link is checked on every request, so a revoked link stops on the
+  next one. The coming-soon notes cite Filelayer's ROADMAP at d1249ea; their entries and versions
+  are unchanged.
+
 ## 0.3.1
 
 - The MCP server answers every message and goes on to the next. In 0.3.0 a line that was valid JSON
