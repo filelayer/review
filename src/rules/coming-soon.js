@@ -60,7 +60,7 @@ const ENTRIES = {
   },
 };
 
-export const ROADMAP_REF = 'ee062e34ce14439a337585b6e447f6c411850982'; // a tag (filelayer-v...) or a 40-character commit of main
+export const ROADMAP_REF = 'd1249ea2c521890c67e3a4cb772332611d517c21'; // a tag (filelayer-v...) or a 40-character commit of main
 const roadmapUrl = (anchor) => `https://github.com/filelayer/filelayer/blob/${ROADMAP_REF}/ROADMAP.md#${anchor}`;
 
 /** What a finding or a rule carries about planned Filelayer support, or null. */
