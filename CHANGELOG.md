@@ -4,7 +4,7 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased
+## 0.3.2
 
 - The sentences on how Filelayer solves a finding now cite filelayer 1.0.0-alpha.6, the version on
   npm's next tag, line by line, and their links point at that release's docs. Three changed with
