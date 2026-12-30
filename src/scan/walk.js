@@ -19,6 +19,17 @@ const CODE_KINDS = new Set(['js', 'python']);
 // Folders that only tools write into: Prisma's generated client (generated/prisma, .prisma) and
 // __generated__ (Relay, GraphQL codegen).
 const GENERATED_PATH = /(^|\/)(\.prisma|__generated__|generated\/prisma)\//;
+// Tests, fixtures and seed data: code the app does not run for its users. A token made with
+// Math.random() in a Playwright spec or a Prisma seed is not a guessable share link, and an HTTP
+// client's put() in an e2e test writes no object (measured on six public SaaS repositories on
+// 30 December 2026: 19 of 58 findings came from such files). Skipped and counted, never read;
+// --include-tests reads them.
+const TEST_DIR = /(^|\/)([\w-]+-)?(tests?|__tests__|specs?|e2e|playwright|cypress|__mocks__|fixtures|seeds?|seeders)\//i;
+const TEST_FILE = /\.(test|spec|e2e|cy)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i;
+// A file the app serves is never a test, whatever folder it sits in: a Next.js route or page
+// (app/api/tests/route.ts) and anything under pages/api/ answer real requests (06 on PR 13).
+const SERVED = /(^|\/)(route|page)\.[cm]?[jt]sx?$|(^|\/)pages\/api\//;
+export const isTestPath = (rel) => !SERVED.test(rel) && (TEST_DIR.test(rel) || TEST_FILE.test(rel));
 export function notWrittenHere(text) {
   if (GENERATED_HEADER.test(text.slice(0, 600))) return 'generated';
   const lines = text.split('\n');
@@ -34,9 +45,9 @@ export function kindOf(name) {
 }
 
 // tick(count) is called at every entry, with the files kept so far, so that scan can tell a long read.
-export function walk(root, tick = () => {}) {
+export function walk(root, tick = () => {}, { includeTests = false } = {}) {
   const files = [];
-  const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: [], notAnalysed: {} };
+  const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: [], notAnalysed: {}, tests: [] };
   const visit = (dir) => {
     let names;
     try { names = readdirSync(dir); } catch { return; }
@@ -59,6 +70,7 @@ export function walk(root, tick = () => {}) {
       if (st.size > MAX) { stats.tooLarge++; continue; }
       const rel = relative(root, abs).split('\\').join('/');
       if (CODE_KINDS.has(kind) && GENERATED_PATH.test(`/${rel}`)) { stats.notWrittenHere.push(rel); continue; }
+      if (CODE_KINDS.has(kind) && !includeTests && isTestPath(rel)) { stats.tests.push(rel); continue; }
       const text = readFileSync(abs, 'utf8');
       if (CODE_KINDS.has(kind) && notWrittenHere(text)) { stats.notWrittenHere.push(rel); continue; }
       files.push({ rel, kind, text });

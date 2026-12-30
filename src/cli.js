@@ -32,6 +32,7 @@ Usage:
       --fail-on high|medium|low|none      exit 1 when a finding is at or above (default high)
       --strict                            exit 3 when part of the folder could not be analysed
       --only FR-B01,FR-U01                run only these rules
+      --include-tests                     also read test, fixture and seed code (skipped by default)
       --config <file>                     silencing file (default filelayer-review.json in dir)
       --sarif-root <folder>               with sarif: name files from the root of the repository that
                                           holds dir, looked for up to this folder; for code scanning
@@ -203,6 +204,7 @@ async function runScan(args, io) {
     else if (a === '--config') opt.config = val();
     else if (a === '--sarif-root') opt.sarifRoot = val();
     else if (a === '--sarif-category') opt.sarifCategory = val();
+    else if (a === '--include-tests') opt.includeTests = true;
     else if (a.startsWith('-')) throw new UsageError(`unknown option ${a}`);
     else opt.dir = a;
   }

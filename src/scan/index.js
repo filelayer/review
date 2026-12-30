@@ -38,7 +38,7 @@ export function scan(dir, options = {}) {
   // the CLI says which folder it is still reading. It is checked as the read goes, with no timer.
   const started = Date.now(); const slowAfter = options.slowAfterMs ?? 10_000; let said = !options.onSlow;
   const tick = (count) => { if (!said && Date.now() - started >= slowAfter) { said = true; options.onSlow(Math.round((Date.now() - started) / 1000), count); } };
-  const { files, stats } = walk(root, tick);
+  const { files, stats } = walk(root, tick, { includeTests: options.includeTests });
   const report = newReport({ kind: 'code', dir: options.displayDir ?? dir, files: files.length });
   report.suppressed = [];
 
@@ -93,6 +93,12 @@ export function scan(dir, options = {}) {
       }
     }
   }
+  // FR-B03, django-storages: AWS_DEFAULT_ACL is only the default. When the default storage
+  // (STORAGES["default"] or DEFAULT_FILE_STORAGE) is a class of this project that sets its own
+  // default_acl to None or a private ACL, that class wins and the setting writes nothing public
+  // (cold pass on six SaaS repositories, 30 Dec 2026).
+  const privateDefault = djangoPrivateDefault(files);
+  if (privateDefault) report.findings = report.findings.filter((f) => !(f.rule === 'FR-B03' && /^AWS_DEFAULT_ACL\b/.test(f.evidence)));
   const u04 = report.findings.filter((f) => f.rule === 'FR-U04');
   if (u04.length) { const note = downloadNote(files, tooNested); if (note) for (const f of u04) f.note = note; }
   report.findings.sort((a, b) => sev(a) - sev(b) || (a.status === b.status ? 0 : a.status === 'confirmed' ? -1 : 1) || a.file.localeCompare(b.file) || a.line - b.line);
@@ -105,6 +111,10 @@ export function scan(dir, options = {}) {
   if (stats.notWrittenHere.length) {
     const n = stats.notWrittenHere.length; const shown = stats.notWrittenHere.slice(0, 20);
     report.notChecked.push({ what: `${n} generated or minified code files: ${shown.join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}`, reason: 'not written in this project (in generated/prisma, .prisma or __generated__, a tool\'s generated header, or minified lines); skipped' });
+  }
+  if (stats.tests.length) {
+    const n = stats.tests.length; const dirs = [...new Set(stats.tests.map((r) => r.split('/').slice(0, -1).join('/') || '.'))]; const shown = dirs.slice(0, 10);
+    report.notChecked.push({ what: `${n} test, fixture or seed code files, in ${shown.join(', ')}${dirs.length > shown.length ? ` and ${dirs.length - shown.length} more folders` : ''}`, reason: 'not code the app runs for its users; skipped (--include-tests reads them)' });
   }
   if (stats.secretSkipped) report.notChecked.push({ what: `${stats.secretSkipped} secret or credential files`, reason: 'never opened' });
   report.notChecked.push({ what: 'who can read or write whose files in route code (FR-A01, FR-A02, FR-A03), link expiry and revocation (FR-L01, FR-L02)', reason: 'needs reading the code as a reviewer: run the file-review skill in your coding agent' });
@@ -132,3 +142,13 @@ function downloadNote(files, tooNested) {
 
 const SEV = { high: 0, medium: 1, low: 2 };
 const sev = (f) => SEV[f.severity];
+
+function djangoPrivateDefault(files) {
+  const py = files.filter((f) => f.kind === 'python');
+  const named = py.flatMap((f) => [...f.text.matchAll(/STORAGES\s*(?:\[\s*['"]default['"]\s*\]\s*=\s*\{|=\s*\{[^]*?['"]default['"]\s*:\s*\{)[^}]*?['"]BACKEND['"]\s*:\s*['"]([\w.]+)['"]|DEFAULT_FILE_STORAGE\s*=\s*['"]([\w.]+)['"]/g)].map((m) => (m[1] ?? m[2]).split('.').pop()));
+  if (!named.length) return false;
+  return named.every((cls) => py.some((f) => {
+    const m = new RegExp(`^class\\s+${cls}\\s*\\(([^)]*)\\)\\s*:\\s*\\n((?:[ \\t]+[^\\n]*\\n|[ \\t]*\\n)*)`, 'm').exec(f.text);
+    return m && /S3Boto3Storage|S3Storage/.test(m[1]) && /^[ \t]+default_acl\s*=\s*(?:None|['"](?:private|bucket-owner-full-control)['"])/m.test(m[2]);
+  }));
+}
