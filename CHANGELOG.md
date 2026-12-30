@@ -8,8 +8,8 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 - @filelayer/review, Filelayer's free reviewer of user-file security, reports far fewer false
   findings on real projects. Run on six public SaaS repositories (four TypeScript apps, a Django
-  app and the JavaScript front end of a Rails app), 0.3.3 reported 58 findings and 50 were false;
-  this version reports the 8 others. The 50 came from six causes, each fixed with a test that fails without it:
+  app with a TypeScript front end, and the JavaScript front end of a Rails app), 0.3.3 reported 58
+  findings and 50 were false; this version reports the 8 others. The 50 came from six causes, each fixed with a test that fails without it:
   - Test, fixture and seed code is no longer read (19 findings: Math.random() tokens in Playwright
     specs and Prisma seeds, HTTP puts in e2e tests). It is counted under not checked, and
     `--include-tests` reads it.
