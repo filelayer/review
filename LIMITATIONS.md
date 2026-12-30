@@ -119,6 +119,14 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **FR-T01 from `scan` does not see headers set outside the app's code,** for example by a proxy or
   a CDN. In Python, `as_attachment=` and `content_disposition_type=` are judged call by call.
   `prove` confirms what the browser actually receives.
+- **FR-U04 in `files.put` of `@filelayer/core` is a note, not a finding.** The type is taken from
+  the client there too, but Filelayer's own delivery never serves a type that can run in the
+  browser, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared
+  it when it is a plain type/subtype, and as application/octet-stream otherwise. When Filelayer
+  serves the bytes it adds nosniff; when it redirects, the type and the disposition are signed into
+  the URL. scan cannot see how the app serves the file: if it serves the bytes itself or builds its
+  own signed URL, the client's type counts again, and the note says so. It applies only to a `.files.put(`
+  call in a file that imports `@filelayer/core`; a `put` of any other library is still a finding.
 - **FR-U04 says how the project signs its downloads, but does not decide with it.** The note counts
   each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript by whether
   it asks for an attachment, and names the first three of each kind. A `GetObjectCommand` counts

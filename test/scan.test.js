@@ -370,3 +370,20 @@ test('test, fixture and seed code is skipped and counted; --include-tests reads 
     assert.ok(all.findings.some((f) => f.rule === 'FR-U03' && f.file === 'api/tests/test_share.py'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('FR-U04 in files.put of @filelayer/core is a note, not a finding; the same type in another put is a finding', async () => {
+  const { scan } = await import('../src/scan/index.js');
+  const dir = mkdtempSync(join(tmpdir(), 'fr-u04-core-'));
+  try {
+    const core = "import { Filelayer } from '@filelayer/core';\nconst fl = new Filelayer(pool, storage);\nexport async function up(req, body, user) {\n  const file = await fl.files.put(body, {\n    owner: user,\n    contentType: req.headers['content-type'] ?? 'application/octet-stream',\n  });\n  return file.id;\n}\n";
+    writeFileSync(join(dir, 'core.ts'), core);
+    // the same line, outside files.put, in a file that also imports the library
+    writeFileSync(join(dir, 'other.ts'), "import { Filelayer } from '@filelayer/core';\nimport { PutObjectCommand } from '@aws-sdk/client-s3';\nexport async function up(req, s3, key, body) {\n  await fl.files.put(body, { owner: 'a' });\n  await s3.send(new PutObjectCommand({ Bucket: 'b', Key: key, Body: body, ContentType: req.headers['content-type'] }));\n}\n");
+    // files.put without the library's import: another library's put, so a finding
+    writeFileSync(join(dir, 'nolib.ts'), "import { store } from './store';\nexport async function up(req, body) {\n  await store.files.put(body, { contentType: req.headers['content-type'] });\n}\n");
+    const r = await scan(dir, {});
+    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-U04').map((f) => `${f.file}:${f.line}`).sort(), ['nolib.ts:3', 'other.ts:5']);
+    const notes = r.notes.filter((n) => n.startsWith('FR-U04'));
+    assert.deepEqual(notes, ["FR-U04 at core.ts:6, not a finding: contentType: req.headers['content-type'] ?? 'application/octet-stream' comes from the request, in files.put of @filelayer/core. Filelayer's delivery never serves an active type, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared it when it is a plain type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes it adds nosniff; when it redirects, the type and the disposition are signed into the URL. Not covered if the app serves the bytes itself or builds its own signed URL."]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

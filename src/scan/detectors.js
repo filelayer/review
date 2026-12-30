@@ -12,6 +12,15 @@ import { sqlFileTables, prismaFileModels, drizzleFileTables, uploadKeys, unscope
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
+const CORE_IMPORT = /\bfrom\s*['"]@filelayer\/core['"]|\brequire\(\s*['"]@filelayer\/core['"]\s*\)|\bimport\(\s*['"]@filelayer\/core['"]\s*\)/;
+const CORE_PUT_NOTE = "Filelayer's delivery never serves an active type, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared it when it is a plain type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes it adds nosniff; when it redirects, the type and the disposition are signed into the URL. Not covered if the app serves the bytes itself or builds its own signed URL.";
+// Whether offset lies inside the arguments of the last call opened with `open` before it.
+function insideCall(text, offset, open) {
+  const at = text.lastIndexOf(open, offset); if (at < 0) return false;
+  let depth = 0;
+  for (let i = at + open.length; i < offset; i++) { const c = text[i]; if (c === '(') depth++; else if (c === ')' && --depth < 0) return false; }
+  return true;
+}
 const hit = (text, offset, evidence, extra = {}) => ({ line: lineAt(text, offset), evidence: cut(evidence), ...extra });
 
 const REQUEST = /(searchParams\.get\(|\breq\.(body|query|params|headers)\b|\brequest\.(body|query|params)\b|\bctx\.(query|params|request\.body)\b|\bc\.req\.(query|param|header|json)\b|\b(req|request)\.headers\.get\(|\breq\.get\(|\bformData\.get\(|\bbody\.[A-Za-z_]|\bfile\.type\b)/;
@@ -495,6 +504,11 @@ export const DETECTORS = [
   },
 
   // FR-U04: content type taken from the client for an upload or a signed download.
+// In files.put of @filelayer/core the type is stored, and Filelayer's own delivery decides how it is
+// served: a type that can run in the browser is never served inline (packages/core/src/delivery.ts,
+// safeContentType and the disposition it forces). So that call is a note, not a finding. It is not
+// left out: an app that serves the bytes or a signed URL itself makes the client's type count again,
+// and scan cannot see how the file is served (06 on the pass over our own examples, 31 Dec 2026).
   {
     id: 'FR-U04/client-type', rule: 'FR-U04', kinds: ['js'],
     run(file) {
@@ -508,7 +522,8 @@ export const DETECTORS = [
         const v = m[2].trim();
         if (!REQUEST.test(v) && !fromBody.has(v)) continue;
         const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
-        out.push(...unlessSaid(scope(TYPE_LIST), hit(t, m.index, `${m[1]}: ${v} comes from the request`)));
+        const core = CORE_IMPORT.test(t) && insideCall(t, m.index, '.files.put(');
+        out.push(...unlessSaid(scope(TYPE_LIST), hit(t, m.index, `${m[1]}: ${v} comes from the request`, core ? { asNote: CORE_PUT_NOTE } : {})));
       }
       return out;
     },
