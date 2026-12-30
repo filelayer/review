@@ -2,7 +2,8 @@
 // published documentation (D194). For each entry in src/rules/with-filelayer.js it downloads the
 // cited files from the tag FILELAYER_DOCS_TAG and fails if the quoted words are not on the line
 // given, or if the docs link's anchor is not a heading of that file. It also says whether that tag
-// is still the version on npm's next dist-tag; when it is not, the citations must be redone.
+// is still the version on npm's next dist-tag; when it is not, the citations must be redone. And it
+// fails when a coming-soon entry's planned version is already on next (or earlier than it).
 //
 // Not part of npm run verify on purpose: its answer changes when someone else publishes an alpha,
 // and verify must not turn red on a publish this repository did not make. Run it before every
@@ -21,7 +22,7 @@ import { COMING_SOON, ROADMAP_REF } from '../src/rules/coming-soon.js';
 import { WITH_MANAGED } from '../src/rules/with-managed.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { roadmapProblems, vendoredPath } from './lib/roadmap.mjs';
+import { roadmapProblems, vendoredPath, shippedBy } from './lib/roadmap.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 
@@ -100,6 +101,14 @@ try {
   next = res.ok ? (await res.json())['dist-tags']?.next ?? null : null;
 } catch { next = null; }
 const tagVersion = TAG.replace(/^filelayer-v/, '');
+// A coming-soon line must still be in the future: once npm's next is its planned version or later,
+// "Planned for" names something a reader can already install. Move the entry to with-filelayer.js,
+// with its citations from that release, or drop it.
+if (next !== null) {
+  for (const [id, e] of Object.entries(COMING_SOON)) {
+    if (shippedBy(e.planned, next)) problems.push(`${id}: coming soon, planned for ${e.planned}, but npm next is ${next}: move it to with-filelayer.js with citations from filelayer-v${e.planned}, or drop it`);
+  }
+}
 
 if (problems.length) {
   console.error(`check:with-filelayer-cites FAILED (${TAG}):\n  ${problems.join('\n  ')}`);

@@ -60,3 +60,32 @@ export function roadmapProblems(lines, entries) {
   }
   return problems;
 }
+
+/**
+ * True when `planned` is already out at `published` (the version on npm's next tag): the same or
+ * an earlier version. A coming-soon line then says "Planned for" something a reader can install,
+ * so the network tool fails until the entry moves to with-filelayer.js or goes. Semver order:
+ * numbers first, then a release beats any of its pre-releases, then pre-release fields one by one,
+ * numeric fields by value (alpha.10 after alpha.9), others as text. Null when either is no version.
+ */
+export function shippedBy(planned, published) {
+  const parse = (v) => {
+    const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(v ?? ''));
+    return m ? { core: [+m[1], +m[2], +m[3]], pre: m[4] ? m[4].split('.') : [] } : null;
+  };
+  const a = parse(planned), b = parse(published);
+  if (!a || !b) return null;
+  for (let i = 0; i < 3; i++) if (a.core[i] !== b.core[i]) return a.core[i] < b.core[i];
+  if (!a.pre.length || !b.pre.length) return a.pre.length >= b.pre.length;
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i], y = b.pre[i];
+    if (x === undefined) return true;
+    if (y === undefined) return false;
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x), ny = /^\d+$/.test(y);
+    if (nx && ny) return +x < +y;
+    if (nx !== ny) return nx;
+    return x < y;
+  }
+  return true;
+}
