@@ -4,6 +4,13 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- @filelayer/review, Filelayer's free reviewer of user-file security, counts a few more folders as
+  test code: test-fixtures/ and other prefixed fixtures folders, integration-test/, unit-test/
+  and the like, and an app/ folder inside a test folder (a page.ts in e2e/app/login/). Run on the twelve public repositories of the
+  two earlier passes, this skips four more files, all test fixtures, and changes no finding.
+
 ## 0.3.5
 
 - @filelayer/review, Filelayer's free reviewer of user-file security, counts a Playwright page

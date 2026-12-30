@@ -24,17 +24,27 @@ const GENERATED_PATH = /(^|\/)(\.prisma|__generated__|generated\/prisma)\//;
 // client's put() in an e2e test writes no object (measured on six public SaaS repositories on
 // 30 December 2026: 19 of 58 findings came from such files). Skipped and counted, never read;
 // --include-tests reads them.
-// A prefixed name counts only in the plural or as e2e (app-tests, native-tests, web-e2e): a
-// singular one is often a feature of the app (pages/send-campaign-test/ is the page that sends a
-// test campaign; second cold pass, 30 Dec 2026), and its code is read.
-const TEST_DIR = /(^|\/)(?:[\w-]+-(?:tests|specs|e2e)|tests?|__tests__|specs?|e2e|playwright|cypress|__mocks__|fixtures|seeds?|seeders)\//i;
+// A prefixed name counts in the plural, as e2e or fixtures (app-tests, native-tests, web-e2e,
+// app-fixtures), and in the singular only after a kind of test (integration-test, unit-test,
+// e2e-test): another singular one is often a feature of the app (pages/send-campaign-test/ is the
+// page that sends a test campaign; second cold pass, 30 Dec 2026), and its code is read.
+const TEST_DIR = /(^|\/)(?:[\w-]+-(?:tests|specs|e2e|fixtures)|(?:[\w-]+-)?(?:integration|unit|e2e|functional|acceptance)-(?:test|spec)|tests?|__tests__|specs?|e2e|playwright|cypress|__mocks__|fixtures|seeds?|seeders)\//i;
 const TEST_FILE = /\.(test|spec|e2e|cy)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i;
 // A file the app serves is never a test, whatever folder it sits in: a Next.js route or page under
 // an app/ folder (app/api/tests/route.ts) and anything under pages/api/ answer real requests (06 on
 // PR 13). A page.ts elsewhere is often a Playwright page object (e2e/pages/login/page.ts), so
-// route.* and page.* count as served only below an app/ folder.
-const SERVED = /(^|\/)app\/(?:[^/]+\/)*(route|page)\.[cm]?[jt]sx?$|(^|\/)pages\/api\//;
-export const isTestPath = (rel) => !SERVED.test(rel) && (TEST_DIR.test(rel) || TEST_FILE.test(rel));
+// route.* and page.* count as served only below an app/ folder, and only when that app/ folder is
+// not itself inside a test folder (e2e/app/login/page.ts is a Playwright page object; 06 on PR 16).
+const ROUTE_FILE = /(^|\/)(route|page)\.[cm]?[jt]sx?$/;
+const served = (rel) => {
+  if (/(^|\/)pages\/api\//.test(rel)) return true;
+  if (!ROUTE_FILE.test(rel)) return false;
+  const app = /(^|\/)app\//.exec(rel);
+  if (!app) return false;
+  const test = TEST_DIR.exec(rel);
+  return !test || app.index < test.index;
+};
+export const isTestPath = (rel) => !served(rel) && (TEST_DIR.test(rel) || TEST_FILE.test(rel));
 export function notWrittenHere(text) {
   if (GENERATED_HEADER.test(text.slice(0, 600))) return 'generated';
   const lines = text.split('\n');

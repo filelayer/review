@@ -43,13 +43,15 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 
 - **Test, fixture and seed code is not read by `scan`.** A JavaScript, TypeScript or Python file
   under a folder named test, tests, __tests__, spec, specs, e2e, playwright, cypress, __mocks__,
-  fixtures, seed, seeds or seeders (tests, specs and e2e also with a prefix, such as app-tests;
-  a prefixed singular name, such as send-campaign-test, is read), or named *.test.*,
+  fixtures, seed, seeds or seeders (tests, specs, e2e and fixtures also with a prefix, such as
+  app-tests or test-fixtures, and test or spec after a kind of test, such as integration-test; another
+  prefixed singular name, such as send-campaign-test, is read), or named *.test.*,
   *.spec.*, *.e2e.*, *.cy.*, test_*.py, *_test.py or conftest.py, is skipped and counted under
   not checked: a token made with Math.random() in a spec or a seed is no share link. `--include-tests`
   reads them. Measured on six public SaaS repositories on 30 December 2026, 19 of 58 findings of
   0.3.3 came from such files. A file the app serves is read wherever it is: a Next.js route.* or
-  page.* below an app/ folder and anything under pages/api/, even inside a folder named tests. A
+  page.* below an app/ folder that is not itself inside a test folder, and anything under
+  pages/api/, even inside a folder named tests. A
   page.* or route.* elsewhere in a test folder (a Playwright page object in e2e/pages/) counts as
   test code.
 - **Presigned posts (FR-U03) are read where the call is.** Conditions given as a name are read
