@@ -43,7 +43,8 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 
 - **Test, fixture and seed code is not read by `scan`.** A JavaScript, TypeScript or Python file
   under a folder named test, tests, __tests__, spec, specs, e2e, playwright, cypress, __mocks__,
-  fixtures, seed, seeds or seeders (also with a prefix, such as app-tests), or named *.test.*,
+  fixtures, seed, seeds or seeders (tests, specs and e2e also with a prefix, such as app-tests;
+  a prefixed singular name, such as send-campaign-test, is read), or named *.test.*,
   *.spec.*, *.e2e.*, *.cy.*, test_*.py, *_test.py or conftest.py, is skipped and counted under
   not checked: a token made with Math.random() in a spec or a seed is no share link. `--include-tests`
   reads them. Measured on six public SaaS repositories on 30 December 2026, 19 of 58 findings of

@@ -345,7 +345,7 @@ test('test, fixture and seed code is skipped and counted; --include-tests reads 
   const dir = mkdtempSync(join(tmpdir(), 'review-tests-'));
   try {
     const token = "export const link = { token: Math.random().toString(36).slice(2) };\n";
-    for (const rel of ['e2e/share.spec.ts', 'packages/app-tests/a.ts', 'prisma/seed/seed.ts', 'src/share.test.ts', 'api/tests/test_share.py']) {
+    for (const rel of ['e2e/share.spec.ts', 'packages/app-tests/a.ts', 'scripts/native-tests/b.ts', 'prisma/seed/seed.ts', 'src/share.test.ts', 'api/tests/test_share.py']) {
       mkdirSync(join(dir, rel, '..'), { recursive: true });
       writeFileSync(join(dir, rel), rel.endsWith('.py') ? 'import boto3\ns3 = boto3.client("s3")\npost = s3.generate_presigned_post(Bucket="b", Key=key)\n' : token);
     }
@@ -353,16 +353,19 @@ test('test, fixture and seed code is skipped and counted; --include-tests reads 
     writeFileSync(join(dir, 'src/latest/share.ts'), token); // "latest" is no test folder
     // Files the app serves are read inside a tests folder too (06 on PR 13).
     const served = ['app/api/tests/route.ts', 'app/specs/page.tsx', 'e2e/pages/api/share.ts', 'tests/app/x/route.ts'];
+    // A prefixed singular folder name is a feature of the app, read (second cold pass).
+    const feature = ['src/pages/send-campaign-test/page.tsx', 'src/ab-test/flags.ts'];
+    for (const rel of feature) { mkdirSync(join(dir, rel, '..'), { recursive: true }); writeFileSync(join(dir, rel), token); }
     // A Playwright page object is test code: page.* and route.* count as served only below app/.
     for (const rel of ['e2e/pages/login/page.ts', 'playwright/page.ts', 'tests/route.ts']) { mkdirSync(join(dir, rel, '..'), { recursive: true }); writeFileSync(join(dir, rel), token); }
     for (const rel of served) { mkdirSync(join(dir, rel, '..'), { recursive: true }); writeFileSync(join(dir, rel), token); }
     const r = scan(dir, { ignores: [] });
-    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-L03').map((f) => f.file).sort(), [...served, 'src/latest/share.ts'].sort());
-    assert.ok(r.notChecked.some((n) => /^8 test, fixture or seed code files/.test(n.what) && /--include-tests/.test(n.reason)), JSON.stringify(r.notChecked));
+    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-L03').map((f) => f.file).sort(), [...served, ...feature, 'src/latest/share.ts'].sort());
+    assert.ok(r.notChecked.some((n) => /^9 test, fixture or seed code files/.test(n.what) && /--include-tests/.test(n.reason)), JSON.stringify(r.notChecked));
     const all = scan(dir, { ignores: [], includeTests: true });
-    // The seven TypeScript test files, the four served files and src/latest; the Python test file
-    // raises FR-U03 only when read.
-    assert.equal(all.findings.filter((f) => f.rule === 'FR-L03').length, 12);
+    // The eight TypeScript test files, the four served files, the two feature folders and
+    // src/latest; the Python test file raises FR-U03 only when read.
+    assert.equal(all.findings.filter((f) => f.rule === 'FR-L03').length, 15);
     assert.ok(!r.findings.some((f) => f.file === 'api/tests/test_share.py'));
     assert.ok(all.findings.some((f) => f.rule === 'FR-U03' && f.file === 'api/tests/test_share.py'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
