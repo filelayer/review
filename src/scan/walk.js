@@ -24,7 +24,10 @@ const GENERATED_PATH = /(^|\/)(\.prisma|__generated__|generated\/prisma)\//;
 // client's put() in an e2e test writes no object (measured on six public SaaS repositories on
 // 30 December 2026: 19 of 58 findings came from such files). Skipped and counted, never read;
 // --include-tests reads them.
-const TEST_DIR = /(^|\/)([\w-]+-)?(tests?|__tests__|specs?|e2e|playwright|cypress|__mocks__|fixtures|seeds?|seeders)\//i;
+// A prefixed name counts only in the plural or as e2e (app-tests, native-tests, web-e2e): a
+// singular one is often a feature of the app (pages/send-campaign-test/ is the page that sends a
+// test campaign; second cold pass, 30 Dec 2026), and its code is read.
+const TEST_DIR = /(^|\/)(?:[\w-]+-(?:tests|specs|e2e)|tests?|__tests__|specs?|e2e|playwright|cypress|__mocks__|fixtures|seeds?|seeders)\//i;
 const TEST_FILE = /\.(test|spec|e2e|cy)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i;
 // A file the app serves is never a test, whatever folder it sits in: a Next.js route or page under
 // an app/ folder (app/api/tests/route.ts) and anything under pages/api/ answer real requests (06 on

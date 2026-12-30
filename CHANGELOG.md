@@ -9,7 +9,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - @filelayer/review, Filelayer's free reviewer of user-file security, counts a Playwright page
   object (a page.ts in a test folder, outside app/) as test code again. 0.3.4 read every page.* and
   route.* as a served file wherever it was; now only those below an app/ folder, and anything under
-  pages/api/, are read inside a test folder.
+  pages/api/, are read inside a test folder. A folder whose name ends in a singular -test, such as
+  send-campaign-test, is the app's own code and is read again: only tests, specs and e2e count with
+  a prefix (app-tests).
 
 ## 0.3.4
 
