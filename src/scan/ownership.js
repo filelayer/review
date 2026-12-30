@@ -29,7 +29,7 @@ const STORED = /(storagekey|objectkey|s3key|bucketkey|blobkey|key|path|filepath|
 const storedName = (name) => STORED.test(String(name).replace(/[_"`'\s-]/g, '').toLowerCase());
 
 /** Splits a list on its top-level commas (or newlines with byNewline), ignoring brackets and strings. */
-function topLevel(body, byNewline = false) {
+export function topLevel(body, byNewline = false) {
   const parts = []; let depth = 0; let q = null; let cur = ''; let from = 0;
   for (let i = 0; i < body.length; i++) {
     const c = body[i];
@@ -155,12 +155,18 @@ function keyParts(v) {
 }
 const RANDOM = /randomUUID|uuid|nanoid|cuid|ulid|randomBytes|createId|crypto\./i;
 const NAME_ONLY = /\b(?:file|upload|f|body|req\.body|input|data)\??\.(?:name|originalname|originalFilename|filename)\b|\bfile_?name\b|\bfilename\b|\boriginalName\b/i;
+const TIMEISH = /\bDate\.now\(\)|\bnew Date\(\)|\btimestamp\b|\btoISOString\(\)|\bgetTime\(\)/;
+const EXTENSION = /^\s*(?:ext|extension|fileExt(?:ension)?)\s*$|\.split\(['"]\.['"]\)\.pop\(\)|\bextname\(/i;
 function judgeKey(v, at, call) {
   const p = keyParts(v);
   if (!p || !p.exprs.length) return [];
   // Only an expression counts: a word in the literal part (user-uploads/) is the same for every
   // user, so it says nothing of whose the object is (06 on PR 2, O2).
   if (p.exprs.some(mentionsOwner)) return [];
+  // An expression that is neither the file's name nor a random or time value may hold the owner:
+  // a path built by the caller (a caller may pass [workspaceId, ...].join('/') as filePath), so the
+  // key is not read, as a plain variable is not (cold pass on six SaaS repositories, 30 Dec 2026).
+  if (p.exprs.some((e) => !NAME_ONLY.test(e) && !RANDOM.test(e) && !TIMEISH.test(e) && !EXTENSION.test(e))) return [];
   const named = p.exprs.some((e) => NAME_ONLY.test(e)); const random = p.exprs.some((e) => RANDOM.test(e));
   const tail = named && !random ? ': built from the file name alone, so two users who upload the same name write the same object' : '';
   return [{ at, evidence: `${call} key ${v.replace(/\s+/g, ' ').slice(0, 80)} has no owner or workspace in it${tail}` }];
@@ -178,12 +184,27 @@ export function uploadKeys(t) {
     }
   }
   // Supabase: storage.from('bucket').upload(path, ...); Vercel Blob: put(pathname, body, ...).
-  for (const m of t.matchAll(/\.storage\s*\.from\(\s*[^)]*\)\s*\.upload\s*\(|\bput\s*\((?=\s*`)/g)) {
+  // put( only as Vercel Blob's bare function, in a file that imports it: axios.put(`...`) or a test's
+  // request.put(`...`) sends an HTTP request and writes no object (cold pass, 30 Dec 2026).
+  // A file that also imports a put from another module (idb-keyval, a test helper) is not read.
+  const blob = /from\s+['"]@vercel\/blob['"]|require\(\s*['"]@vercel\/blob['"]\s*\)/.test(t)
+    && !/import\s*\{[^}]*\bput\b[^}]*\}\s*from\s*['"](?!@vercel\/blob['"])/.test(t);
+  for (const m of t.matchAll(/\.storage\s*\.from\(\s*[^)]*\)\s*\.upload\s*\(|(?<![\w$.])put\s*\((?=\s*`)/g)) {
+    if (!/upload/.test(m[0]) && !blob) continue;
     const args = balanced(t, m.index + m[0].length - 1);
     const first = topLevel(args)[0];
     if (first) out.push(...judgeKey(first.text, m.index, /upload/.test(m[0]) ? 'storage upload' : 'put'));
   }
   return out;
+}
+
+const BY_ID = /^\s*(?:id\s*(?::|,|$)|\w+(?:Id|_id)\s*:\s*\{\s*in\s*:)/;
+/** The object literal last assigned to `name` before `at` (const x = {...}), or null if none. */
+function assignedObject(t, name, at) {
+  const all = [...t.slice(0, at).matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\b[^=;]*=\\s*\\{`, 'g'))];
+  if (!all.length) return null;
+  const last = all[all.length - 1];
+  return `{${balanced(t, last.index + last[0].length - 1)}}`;
 }
 
 /** FR-O03: a listing of a file model or table with nothing of an owner or workspace in its filter.
@@ -197,8 +218,15 @@ export function unscopedListings(t) {
     // Only the where of the call's own object: an include, an orderBy or a select that names a user
     // says nothing of which rows are listed (06 on PR 2, O2).
     const obj = /^\s*\{/.exec(args) ? balanced(args, args.indexOf('{')) : '';
-    const where = topLevel(obj).map(({ text }) => /^\s*where\s*:([\s\S]*)$/.exec(text)?.[1]).find((v) => v !== undefined);
+    let where = topLevel(obj).map(({ text }) => /^\s*where\s*:([\s\S]*)$/.exec(text)?.[1]).find((v) => v !== undefined);
+    // where: baseWhere, a name assigned above in this file: read what it holds; a name
+    // not assigned here is built elsewhere, unknown, and not raised.
+    const named = where !== undefined && /^\s*([A-Za-z_$][\w$]*)\s*,?\s*$/.exec(where)?.[1];
+    if (named) { const v = assignedObject(t, named, m.index); if (v === null) continue; where = v; }
     if (where !== undefined && mentionsOwner(where)) continue;
+    // Rows asked for by id ({ id }, { documentId: { in: ids } }): a lookup of rows the code already
+    // holds, not a listing of everyone's files. Whether the ids are the user's is FR-A01, read by the skill.
+    if (where !== undefined && /^\s*\{/.test(where) && topLevel(balanced(where, where.indexOf('{'))).some(({ text }) => BY_ID.test(text))) continue;
     if (where === undefined && /^\s*\w+\s*$/.test(args)) continue; // findMany(query): built elsewhere
     out.push({ at: m.index, evidence: `${m[1]}.${m[2]}.${m[3]}(${where !== undefined ? 'where without an owner or workspace' : ''}) lists files with no owner or workspace in its filter` });
   }

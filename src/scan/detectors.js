@@ -8,7 +8,7 @@ import { blankStrings, lexJs, blankHashComments, blankPyComments, pyNumericConst
 import { sqlViews, storagePolicies, publicBuckets } from './sql.js';
 import { bucketPolicies, yamlMapping } from './policy.js';
 import { jsScopes, pyScopes } from './scope.js';
-import { sqlFileTables, prismaFileModels, drizzleFileTables, uploadKeys, unscopedListings } from './ownership.js';
+import { sqlFileTables, prismaFileModels, drizzleFileTables, uploadKeys, unscopedListings, topLevel, mentionsOwner } from './ownership.js';
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -242,7 +242,12 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       for (const { at, args } of calls(t, 'createPresignedPost')) {
-        if (!/content-length-range/.test(args)) out.push(hit(t, at, 'createPresignedPost without a content-length-range condition'));
+        const params = splitTop(args)[1]?.trim() ?? '';
+        if (!params.startsWith('{')) continue; // createPresignedPost(s3, params): built elsewhere, unknown
+        const cond = topLevel(balanced(params, 0)).map(({ text }) => /^\s*Conditions\s*:([\s\S]*)$/.exec(text)?.[1]).find((v) => v !== undefined);
+        const bound = cond === undefined ? false : /content-length-range/.test(cond) || jsAssigned(t, cond, at);
+        if (bound === null) continue; // Conditions: a name not assigned in this file: unknown
+        if (!bound) out.push(hit(t, at, 'createPresignedPost without a content-length-range condition'));
       }
       return out;
     },
@@ -336,7 +341,10 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (file.kind === 'js') {
-        for (const m of t.matchAll(/\.makePublic\s*\(|predefinedAcl\s*:\s*['"]publicRead['"]/g)) out.push(hit(t, m.index, m[0]));
+        // makePublic is also a method of the app's own models (page.makePublic()): only in a
+        // file that uses Google Cloud Storage or Firebase Storage.
+        const gcs = /['"]@google-cloud\/storage['"]|['"]firebase-admin(?:\/storage)?['"]/.test(file.text);
+        for (const m of t.matchAll(/\.makePublic\s*\(|predefinedAcl\s*:\s*['"]publicRead['"]/g)) if (gcs || !/makePublic/.test(m[0])) out.push(hit(t, m.index, m[0]));
       } else {
         for (const { m, body } of blocks(t, /resource\s+"google_storage_bucket_iam_(member|binding)"\s+"[^"]+"\s*\{/g)) {
           if (/"allUsers"|"allAuthenticatedUsers"/.test(body) && /objectViewer|legacyObjectReader|objectReader/.test(body)) out.push(hit(t, m.index, `google_storage_bucket_iam_${m[1]} grants allUsers object read`));
@@ -465,7 +473,18 @@ export const DETECTORS = [
       t.split('\n').forEach((l, i) => {
         if (!/\b(role|permission|access(Level)?)\b/i.test(l)) return;
         const m = /(\?\?|\|\|)\s*(['"`])(viewer|member|editor|admin|owner|write|read|reader|writer)\2/.exec(l);
-        if (m && /\b(role|permission|accessLevel)\s*[:=]/i.test(l)) out.push({ line: i + 1, evidence: cut(l) });
+        if (!m || !/\b(role|permission|accessLevel)\s*[:=]/i.test(l)) return;
+        // A membership: the line names who (user, workspace, member...) or the value was looked up
+        // (const m = await db...). A role read from a parsed document is neither (cold pass,
+        // 30 Dec 2026).
+        const base = /([A-Za-z_$][\w$]*)\s*(?:\?\.|\.|\[)[^?|]*$/.exec(l.slice(0, m.index))?.[1];
+        const looked = base && new RegExp(`\\b(?:const|let|var)\\s+${base}\\s*=\\s*await\\b`).test(t);
+        // A value a React hook returned (const { data: workspace } = useSWR(...)) is browser state: a
+        // default there changes what the page shows, and the server answers by its own check (cold
+        // pass, 30 Dec 2026).
+        const fromHook = base && new RegExp(`\\b${base}\\b[^=;]*=\\s*use[A-Z]\\w*\\s*[<(]`).test(t);
+        if (fromHook) return;
+        if (mentionsOwner(l.replace(/\b(role|permission|access(Level)?)\b/gi, '')) || looked) out.push({ line: i + 1, evidence: cut(l) });
       });
       return out;
     },
@@ -531,7 +550,14 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       for (const { at, args } of calls(t, 'generate_presigned_post')) {
-        if (!/content-length-range/.test(args)) out.push(hit(t, at, 'generate_presigned_post without a content-length-range condition'));
+        // boto3 takes Bucket, Key, Fields, Conditions and ExpiresIn: any other keyword is the app's own
+        // method (storage.generate_presigned_post(object_name=, file_size=)), read where it is defined.
+        const kws = splitTop(args).map((a) => /^\s*(\w+)\s*=(?!=)/.exec(a)?.[1]).filter(Boolean);
+        if (kws.some((k) => !['Bucket', 'Key', 'Fields', 'Conditions', 'ExpiresIn'].includes(k))) continue;
+        const cond = pyKw(args, 'Conditions');
+        const bound = cond === undefined ? /content-length-range/.test(args) : /content-length-range/.test(cond) || pyAssigned(t, cond, at);
+        if (bound === null) continue; // Conditions=name not assigned in this file: unknown
+        if (!bound) out.push(hit(t, at, 'generate_presigned_post without a content-length-range condition'));
       }
       return out;
     },
@@ -811,6 +837,41 @@ function handlesFiles(t) {
   return /(GetObjectCommand|PutObjectCommand|DeleteObjectCommand|getSignedUrl|createPresignedPost|\.storage\.from\(|@vercel\/blob|uploadthing|\.bucket\(|createReadStream|formData\(\)|multer|busboy|formidable)/.test(t);
 }
 
+// Conditions given as a name: true if its last assignment before `at` in this file holds a
+// content-length-range, false if it does not, null if the name is not assigned here (unknown).
+// For example: const postConditions = maxSize ? [["content-length-range", 0, maxSize]] : undefined.
+function jsAssigned(t, value, at) {
+  const name = /^\s*([A-Za-z_$][\w$]*)\s*,?\s*$/.exec(value)?.[1];
+  if (!name) return false;
+  const all = [...t.slice(0, at).matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\b[^=]*=|(?<![\\w$.])${name}\\s*=(?!=)`, 'g'))];
+  if (!all.length) return null;
+  const last = all[all.length - 1]; const from = last.index + last[0].length;
+  return /content-length-range/.test(t.slice(from, statementEnd(t, from)));
+}
+function pyAssigned(t, value, at) {
+  const name = /^\s*([A-Za-z_]\w*)\s*$/.exec(value)?.[1];
+  if (!name) return false;
+  const all = [...t.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?!=)`, 'g'))];
+  if (!all.length) return null;
+  const last = all[all.length - 1]; const from = last.index + last[0].length;
+  return /content-length-range/.test(t.slice(from, statementEnd(t, from)));
+}
+// The end of an assignment's value: the first ; or newline outside brackets.
+function statementEnd(t, from) {
+  let depth = 0;
+  for (let i = from; i < t.length; i++) {
+    const c = t[i];
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) { if (depth === 0) return i; depth--; }
+    else if (c === ';' && depth === 0) return i;
+    else if (c === '\n' && depth === 0 && t.slice(from, i).trim()) {
+      // A line break ends the value unless the expression goes on: maxSize\n ? [...] : undefined.
+      const before = t.slice(from, i).trimEnd().slice(-1); const after = t.slice(i).trimStart()[0] ?? '';
+      if (!/[?:.,+\-*/&|=(\[{]/.test(before) && !/[?:.,+\-*/&|)\]}]/.test(after)) return i;
+    }
+  }
+  return t.length;
+}
 function splitTop(args) {
   const parts = []; let depth = 0; let q = null; let cur = '';
   for (const c of args) {

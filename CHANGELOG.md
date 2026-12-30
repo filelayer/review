@@ -4,6 +4,26 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- @filelayer/review, Filelayer's free reviewer of user-file security, reports far fewer false
+  findings on real projects. Run on six public SaaS repositories (four TypeScript apps, a Django
+  app and the JavaScript front end of a Rails app), 0.3.3 reported 58 findings and 50 were false;
+  this version reports the 8 others. The 50 came from six causes, each fixed with a test that fails without it:
+  - Test, fixture and seed code is no longer read (19 findings: Math.random() tokens in Playwright
+    specs and Prisma seeds, HTTP puts in e2e tests). It is counted under not checked, and
+    `--include-tests` reads it.
+  - FR-U03 read the size condition only when written inside the call: conditions in a variable
+    assigned above are now read, and a Python method of the app's own with the boto3 name (it takes
+    object_name=, file_size=) is no longer taken for boto3 (12).
+  - FR-O03 counted a where given as a name as having no owner, and a lookup by ids as a listing (7).
+  - FR-O02 took an HTTP client's put(`...`) for Vercel Blob's, and a key with a path from the caller
+    for one built from the file's name alone (6).
+  - FR-A05 reported a role default from parsed documents and from React hooks (3).
+  - FR-B04 took an app model's makePublic() for Google Cloud Storage's, and FR-B03 reported
+    AWS_DEFAULT_ACL when the project's own storage class sets default_acl = None (3).
+  What each rule now does not read is in LIMITATIONS.md.
+
 ## 0.3.3
 
 - The MCP server of @filelayer/review, Filelayer's free reviewer of user-file security, can be

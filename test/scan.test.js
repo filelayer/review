@@ -337,3 +337,24 @@ test('FR-O01 across migrations: path order, a later drop of the owner column, sc
   ]) assert.deepEqual(run(tree).got, want, name);
   assert.deepEqual(run({ 'm/001.sql': owned(), 'm/002.sql': drop }, [{ rule: 'FR-O01', path: 'm/002.sql', reason: 'the owner moved to a join table' }]), { got: [], suppressed: 1 });
 });
+
+test('test, fixture and seed code is skipped and counted; --include-tests reads it', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'review-tests-'));
+  try {
+    const token = "export const link = { token: Math.random().toString(36).slice(2) };\n";
+    for (const rel of ['e2e/share.spec.ts', 'packages/app-tests/a.ts', 'prisma/seed/seed.ts', 'src/share.test.ts', 'api/tests/test_share.py']) {
+      mkdirSync(join(dir, rel, '..'), { recursive: true });
+      writeFileSync(join(dir, rel), rel.endsWith('.py') ? 'import random\ntoken = str(random.random())\n' : token);
+    }
+    mkdirSync(join(dir, 'src/latest'), { recursive: true });
+    writeFileSync(join(dir, 'src/latest/share.ts'), token); // "latest" is no test folder
+    const r = scan(dir, { ignores: [] });
+    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-L03').map((f) => f.file), ['src/latest/share.ts']);
+    assert.ok(r.notChecked.some((n) => /^5 test, fixture or seed code files/.test(n.what) && /--include-tests/.test(n.reason)), JSON.stringify(r.notChecked));
+    const all = scan(dir, { ignores: [], includeTests: true });
+    assert.equal(all.findings.filter((f) => f.rule === 'FR-L03').length, 5);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

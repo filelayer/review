@@ -29,10 +29,40 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   Drizzle migration not in the schema file is not seen. FR-O02 reads only a key written where the
   upload call is (a template or a + concatenation), not a key passed in a variable, and counts only
   an expression in it that names an owner or workspace: a word in its literal part (user-uploads/)
-  does not. FR-O03 reads Prisma and Drizzle listings, only the where of a Prisma call and the
-  argument of a Drizzle .where(), and only in a function that answers requests, so a job that lists
-  everything is not reported; raw SQL in strings is not read.
+  does not. A key with any other expression in it than the file's name, a random or time value or
+  an extension (`${filePath}/${fileName}`, with filePath from the caller) is not reported, because
+  that expression may hold the owner. Vercel Blob's put is read only as a bare put() in a file that
+  imports it from @vercel/blob and no other put. FR-O03 reads Prisma and Drizzle listings, only the
+  where of a Prisma call and the argument of a Drizzle .where(), and only in a function that answers
+  requests, so a job that lists everything is not reported; raw SQL in strings is not read. A where
+  given as a name is read from the object last assigned to it above in the same file, and not read
+  if it is assigned elsewhere. A where that asks for rows by id (id, or a field ending in Id with
+  in) is a lookup of rows the code already holds, not reported. A listing filtered by a parent's id
+  (folderId, dataroomId) without an owner or workspace is still reported: whether the route checked
+  that parent is not read.
 
+- **Test, fixture and seed code is not read by `scan`.** A JavaScript, TypeScript or Python file
+  under a folder named test, tests, __tests__, spec, specs, e2e, playwright, cypress, __mocks__,
+  fixtures, seed, seeds or seeders (also with a prefix, such as app-tests), or named *.test.*,
+  *.spec.*, *.e2e.*, *.cy.*, test_*.py, *_test.py or conftest.py, is skipped and counted under
+  not checked: a token made with Math.random() in a spec or a seed is no share link. `--include-tests`
+  reads them. Measured on six public SaaS repositories on 30 December 2026, 19 of 58 findings of
+  0.3.3 came from such files.
+- **Presigned posts (FR-U03) are read where the call is.** Conditions given as a name are read
+  from its last assignment above in the same file; a name assigned elsewhere, or parameters passed
+  as one variable, are not read and not reported. In Python, a generate_presigned_post call with a
+  keyword boto3 does not take (object_name=, file_size=) is the app's own method and is read where
+  it calls boto3.
+- **FR-A05 needs a membership.** A default role is reported when its line names who (user,
+  workspace, member, team and the like) or the value was looked up in the same file
+  (const m = await ...), and not when the value came from a React hook (useSWR and the like): a
+  default in the browser changes what the page shows, not what the server allows.
+- **FR-B04 reads makePublic() only in a file that imports @google-cloud/storage or firebase-admin**,
+  so an app's own model with a makePublic method is not reported.
+- **FR-B03 and django-storages:** AWS_DEFAULT_ACL = "public-read" is not reported when every
+  default storage named (STORAGES["default"], DEFAULT_FILE_STORAGE) is a class of the project,
+  based on S3Boto3Storage, that sets default_acl to None or a private ACL. A storage class used by
+  name elsewhere in the code, not as the default, is not followed.
 - **Vercel Blob `access: 'public'` is not flagged by `scan`.** Older versions required it, so the
   pattern alone would flag almost every project. The skill judges it in context (FR-U02).
 - **A public bucket policy with a `Condition` is listed as not checked by `scan`, with the
