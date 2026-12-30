@@ -14,10 +14,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
 - In files.put of @filelayer/core, a content type taken from the client (FR-U04) is reported as a
   note instead of a finding. Filelayer's delivery never serves an active type, such as HTML, SVG,
   XML or script, inline, and any other type is served as the client declared it when it is a plain
-  type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes itself
-  it adds nosniff; when it redirects to a signed storage URL, the type and the disposition are
-  signed into that URL, without nosniff. The note says it is not covered if the app serves the
-  bytes itself or signs its own storage URL. The same type in any other put is still a finding.
+  type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes it adds
+  nosniff; when it redirects, the type and the disposition are signed into the URL. The note says
+  it is not covered if the app serves the bytes itself or builds its own signed URL. The same type in any other put is still a finding.
   Found by running the reviewer on Filelayer's own examples, where it was the only finding.
 
 ## 0.3.5
