@@ -4,7 +4,7 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased
+## 0.3.4
 
 - @filelayer/review, Filelayer's free reviewer of user-file security, reports far fewer false
   findings on real projects. Run on six public SaaS repositories (four TypeScript apps, a Django
