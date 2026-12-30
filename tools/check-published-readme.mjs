@@ -1,7 +1,7 @@
 // Check (by hand, needs the network): the first minute of a stranger, from the registry. It installs
 // @filelayer/review from npm into an empty folder, reads the README of the package it got, and runs
 // every command that README prints, as printed, with npx: scan on a planted finding (each --format,
-// and the exit code of the default --fail-on), prove against a small local app with two sessions,
+// and the exit code of each --fail-on on two folders), prove against a small local app with two sessions,
 // url - with an expired signed URL, both skill installs and the MCP configuration (tools and
 // prompts as the README names them). storage needs a real bucket and credentials: it is reported
 // UNVERIFIED, never as a pass. Any README command this file has no step for fails the check.
@@ -13,10 +13,10 @@
 //   node tools/check-published-readme.mjs 0.3.3        # a given version
 //   node tools/check-published-readme.mjs --json       # one JSON line per step, for the record
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readmeCommands, readmeMcpNames, CHECKED } from './lib/readme-commands.mjs';
+import { readmeCommands, readmeMcpNames, readmeMentions, CHECKED } from './lib/readme-commands.mjs';
 import { startApp, config as proveConfig, ENV as PROVE_ENV } from '../test/app.js';
 
 const argv = process.argv.slice(2);
@@ -53,6 +53,8 @@ try {
   const commands = readmeCommands(readme);
   const known = new Set(CHECKED);
   for (const c of commands) if (!known.has(c.kind)) step(`README line ${c.line}`, 'FAIL', `a command this check has no step for: ${c.args.join(' ')}`);
+  const mentions = readmeMentions(readme);
+  step('README commands read', mentions === commands.length ? 'PASS' : 'FAIL', `${commands.length} read of ${mentions} the README gives${mentions > commands.length ? ': a command in a form this check does not read' : ''}`);
   for (const k of known) if (!commands.some((c) => c.kind === k)) step(`README ${k}`, 'FAIL', 'this check expects the README to print it, and it does not');
 
   // scan, on two planted findings: a share token from Math.random() is FR-L03 (high), and an object
@@ -68,11 +70,18 @@ try {
     if (ok && (f === 'json' || f === 'sarif')) { try { JSON.parse(r.stdout); } catch { ok = false; } }
     step(`scan --format ${f}`, ok ? 'PASS' : 'FAIL', `exit ${r.status}`, r.ms);
   }
+  // Each level on two folders: both findings (high and medium), and the medium one alone, so a
+  // --fail-on that were ignored (exit 1 on any finding) fails on medium-only with high (06 on PR 14).
+  mkdirSync(join(tmp, 'medium-only'));
+  copyFileSync(join(tmp, 'upload.ts'), join(tmp, 'medium-only', 'upload.ts'));
   const levels = /--fail-on ([\w|]+)/.exec(readme)?.[1].split('|') ?? [];
+  const rank = { high: 3, medium: 2, low: 1, none: 4 };
   for (const l of levels) {
-    const r = npx(['.', '--fail-on', l]);
-    const want = l === 'none' ? 0 : 1; // high: FR-L03; medium and low: both
-    step(`scan --fail-on ${l}`, r.status === want ? 'PASS' : 'FAIL', `exit ${r.status}, expected ${want}`, r.ms);
+    for (const [dir, worst] of [['.', 3], ['medium-only', 2]]) {
+      const r = npx([dir, '--fail-on', l]);
+      const want = l !== 'none' && worst >= rank[l] ? 1 : 0;
+      step(`scan ${dir === '.' ? '' : 'medium-only '}--fail-on ${l}`, r.status === want ? 'PASS' : 'FAIL', `exit ${r.status}, expected ${want}`, r.ms);
+    }
   }
 
   // url -: an expired URL signed with a long-term key, as the README asks for ("paste an expired URL").
