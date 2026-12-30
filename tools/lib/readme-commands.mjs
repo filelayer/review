@@ -54,9 +54,11 @@ function codeLines(readme) {
 }
 
 /** How many times the README gives a command of the package, in any form, code or prose:
- *  npx [-y] @filelayer/review, and an MCP args list that names it. */
+ *  npx [-y] @filelayer/review, and an MCP args list that names it. Other launchers (npx --yes,
+ *  bunx, pnpm dlx, pnpx, yarn dlx) count as mentions too: readmeCommands reads none of them, so a
+ *  README that names one fails the check rather than passing unseen (06 on PR 14). */
 export function readmeMentions(readme) {
-  return [...readme.matchAll(/npx\s+(?:-y\s+)?@filelayer\/review\b|"args"\s*:\s*\[[^\]]*"@filelayer\/review"/g)].length;
+  return [...readme.matchAll(/(?:npx(?:\s+(?:-y|--yes))?|bunx|pnpx|pnpm\s+dlx|yarn\s+dlx)\s+@filelayer\/review\b|"args"\s*:\s*\[[^\]]*"@filelayer\/review"/g)].length;
 }
 
 function kindOf(args) {
