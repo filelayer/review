@@ -4,9 +4,10 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased
+## 0.3.3
 
-- The MCP server can be listed in the official MCP registry as io.github.filelayer/review.
+- The MCP server of @filelayer/review, Filelayer's free reviewer of user-file security, can be
+  listed in the official MCP registry as io.github.filelayer/review.
   package.json carries that name (mcpName), which the registry checks on the published package,
   and server.json describes the entry: npx @filelayer/review mcp, over stdio. A release tag now
   also runs .github/workflows/mcp-registry.yml, which publishes the entry only once npm serves that
