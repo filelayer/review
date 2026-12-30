@@ -1,0 +1,76 @@
+# Publishes the entry io.github.filelayer/review in the official MCP registry, for the version a tag
+# vX.Y.Z publishes to npm. It runs on the same tags as publish.yml, after the same tag checks, and
+# waits (at most 20 minutes) until npm serves that version, so an entry never names a version npm
+# does not have: when publishing to npm fails, this fails too.
+#
+# A separate file on purpose. npm's trusted publisher for @filelayer/review names publish.yml, so an
+# OIDC token from this workflow cannot publish to npm, and this job runs a downloaded binary
+# (mcp-publisher, pinned by version and checksum) with id-token: write. The registry accepts the
+# GitHub OIDC login for the io.github.filelayer namespace because this repository belongs to the
+# filelayer organisation: no secret exists for it.
+#
+# server.json is not in the npm package; it must name the version in package.json, and package.json
+# must carry mcpName io.github.filelayer/review, which the registry checks on the published package.
+name: MCP registry
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Tag names the package version and points at main, server.json names it too
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$v" ]; then echo "tag $TAG does not name package.json version $v"; exit 1; fi
+          case "$v" in *-dev*) echo "refusing a -dev version"; exit 1;; esac
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag is not on main"; exit 1; }
+          s="$(node -p "require('./server.json').version")"
+          p="$(node -p "require('./server.json').packages[0].version")"
+          m="$(node -p "require('./package.json').mcpName")"
+          n="$(node -p "require('./server.json').name")"
+          if [ "$s" != "$v" ]; then echo "server.json names $s, package.json $v"; exit 1; fi
+          if [ "$p" != "$v" ]; then echo "server.json packages[0] names $p, package.json $v"; exit 1; fi
+          if [ "$m" != "$n" ]; then echo "package.json mcpName $m is not server.json name $n"; exit 1; fi
+      - name: Wait until npm serves this version
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          for i in $(seq 1 80); do
+            if [ "$(npm view "@filelayer/review@$v" version --prefer-online 2>/dev/null)" = "$v" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "npm does not serve @filelayer/review@$v after 20 minutes"; exit 1
+      - name: Install mcp-publisher 1.8.7, verified
+        env:
+          MCP_PUBLISHER_VERSION: '1.8.7'
+          MCP_PUBLISHER_SHA256: '00b21004149a4ce66f0782508ae4a2bce67d1bea395a8da0bd8028159fb59579'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/mcp-publisher.tar.gz" "https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+      - name: Log in with this workflow's GitHub OIDC token, and publish server.json
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish
+      - name: The registry serves this version
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.filelayer/review" | V="$v" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.exit((j.servers??[]).some(x=>(x.server??x).name==="io.github.filelayer/review"&&(x.server??x).version===process.env.V)?0:1)})'; then exit 0; fi
+            sleep 20
+          done
+          echo "the registry does not serve io.github.filelayer/review $v"; exit 1
