@@ -26,7 +26,10 @@ const GENERATED_PATH = /(^|\/)(\.prisma|__generated__|generated\/prisma)\//;
 // --include-tests reads them.
 const TEST_DIR = /(^|\/)([\w-]+-)?(tests?|__tests__|specs?|e2e|playwright|cypress|__mocks__|fixtures|seeds?|seeders)\//i;
 const TEST_FILE = /\.(test|spec|e2e|cy)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/i;
-export const isTestPath = (rel) => TEST_DIR.test(rel) || TEST_FILE.test(rel);
+// A file the app serves is never a test, whatever folder it sits in: a Next.js route or page
+// (app/api/tests/route.ts) and anything under pages/api/ answer real requests (06 on PR 13).
+const SERVED = /(^|\/)(route|page)\.[cm]?[jt]sx?$|(^|\/)pages\/api\//;
+export const isTestPath = (rel) => !SERVED.test(rel) && (TEST_DIR.test(rel) || TEST_FILE.test(rel));
 export function notWrittenHere(text) {
   if (GENERATED_HEADER.test(text.slice(0, 600))) return 'generated';
   const lines = text.split('\n');

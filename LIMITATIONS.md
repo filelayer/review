@@ -47,22 +47,27 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   *.spec.*, *.e2e.*, *.cy.*, test_*.py, *_test.py or conftest.py, is skipped and counted under
   not checked: a token made with Math.random() in a spec or a seed is no share link. `--include-tests`
   reads them. Measured on six public SaaS repositories on 30 December 2026, 19 of 58 findings of
-  0.3.3 came from such files.
+  0.3.3 came from such files. A file the app serves is read wherever it is: a Next.js route.* or
+  page.* and anything under pages/api/, even inside a folder named tests.
 - **Presigned posts (FR-U03) are read where the call is.** Conditions given as a name are read
-  from its last assignment above in the same file; a name assigned elsewhere, or parameters passed
-  as one variable, are not read and not reported. In Python, a generate_presigned_post call with a
+  from its last assignment above in the same file, and so are parameters passed as one variable
+  assigned an object above; a name assigned elsewhere, such as a function's parameter, is not read
+  and not reported. In Python, a generate_presigned_post call with a
   keyword boto3 does not take (object_name=, file_size=) is the app's own method and is read where
   it calls boto3.
 - **FR-A05 needs a membership.** A default role is reported when its line names who (user,
   workspace, member, team and the like) or the value was looked up in the same file
   (const m = await ...), and not when the value came from a React hook (useSWR and the like): a
   default in the browser changes what the page shows, not what the server allows.
-- **FR-B04 reads makePublic() only in a file that imports @google-cloud/storage or firebase-admin**,
-  so an app's own model with a makePublic method is not reported.
+- **FR-B04 reads makePublic() in a file that imports @google-cloud/storage or firebase-admin, or
+  after .file(...)**, so an app's own model with a makePublic method is not reported. A
+  makePublic() on a GCS file held in a variable, in a file that does not import GCS, is not read.
 - **FR-B03 and django-storages:** AWS_DEFAULT_ACL = "public-read" is not reported when every
   default storage named (STORAGES["default"], DEFAULT_FILE_STORAGE) is a class of the project,
   based on S3Boto3Storage, that sets default_acl to None or a private ACL. A storage class used by
-  name elsewhere in the code, not as the default, is not followed.
+  name elsewhere in the code, not as the default, is not followed. Only the default storage is
+  read: another storage based on S3Boto3Storage without its own default_acl uses AWS_DEFAULT_ACL,
+  and when the default is private the public-read setting is not reported for it either.
 - **Vercel Blob `access: 'public'` is not flagged by `scan`.** Older versions required it, so the
   pattern alone would flag almost every project. The skill judges it in context (FR-U02).
 - **A public bucket policy with a `Condition` is listed as not checked by `scan`, with the

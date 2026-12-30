@@ -200,7 +200,7 @@ export function uploadKeys(t) {
 
 const BY_ID = /^\s*(?:id\s*(?::|,|$)|\w+(?:Id|_id)\s*:\s*\{\s*in\s*:)/;
 /** The object literal last assigned to `name` before `at` (const x = {...}), or null if none. */
-function assignedObject(t, name, at) {
+export function assignedObject(t, name, at) {
   const all = [...t.slice(0, at).matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\b[^=;]*=\\s*\\{`, 'g'))];
   if (!all.length) return null;
   const last = all[all.length - 1];

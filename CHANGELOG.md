@@ -12,15 +12,17 @@ content types served inline. Made by Filelayer, Apache-2.0.
   findings and 50 were false; this version reports the 8 others. The 50 came from six causes, each fixed with a test that fails without it:
   - Test, fixture and seed code is no longer read (19 findings: Math.random() tokens in Playwright
     specs and Prisma seeds, HTTP puts in e2e tests). It is counted under not checked, and
-    `--include-tests` reads it.
+    `--include-tests` reads it. A file the app serves (a Next.js route or page, anything under
+    pages/api/) is read even inside a folder named tests.
   - FR-U03 read the size condition only when written inside the call: conditions in a variable
-    assigned above are now read, and a Python method of the app's own with the boto3 name (it takes
+    assigned above, and parameters passed as one variable assigned above, are now read, and a Python method of the app's own with the boto3 name (it takes
     object_name=, file_size=) is no longer taken for boto3 (12).
   - FR-O03 counted a where given as a name as having no owner, and a lookup by ids as a listing (7).
   - FR-O02 took an HTTP client's put(`...`) for Vercel Blob's, and a key with a path from the caller
     for one built from the file's name alone (6).
   - FR-A05 reported a role default from parsed documents and from React hooks (3).
-  - FR-B04 took an app model's makePublic() for Google Cloud Storage's, and FR-B03 reported
+  - FR-B04 took an app model's makePublic() for Google Cloud Storage's (it is still read after
+    .file(...), on a bucket imported from the app's own module), and FR-B03 reported
     AWS_DEFAULT_ACL when the project's own storage class sets default_acl = None (3).
   What each rule now does not read is in LIMITATIONS.md.
 

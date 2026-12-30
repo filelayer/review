@@ -8,7 +8,7 @@ import { blankStrings, lexJs, blankHashComments, blankPyComments, pyNumericConst
 import { sqlViews, storagePolicies, publicBuckets } from './sql.js';
 import { bucketPolicies, yamlMapping } from './policy.js';
 import { jsScopes, pyScopes } from './scope.js';
-import { sqlFileTables, prismaFileModels, drizzleFileTables, uploadKeys, unscopedListings, topLevel, mentionsOwner } from './ownership.js';
+import { sqlFileTables, prismaFileModels, drizzleFileTables, uploadKeys, unscopedListings, topLevel, mentionsOwner, assignedObject } from './ownership.js';
 
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
@@ -242,8 +242,11 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       for (const { at, args } of calls(t, 'createPresignedPost')) {
-        const params = splitTop(args)[1]?.trim() ?? '';
-        if (!params.startsWith('{')) continue; // createPresignedPost(s3, params): built elsewhere, unknown
+        let params = splitTop(args)[1]?.trim() ?? '';
+        // createPresignedPost(s3, params) with params assigned above in this file: read that object;
+        // a name not assigned here (a function's parameter) is built elsewhere, unknown.
+        if (/^[A-Za-z_$][\w$]*$/.test(params)) params = assignedObject(t, params, at) ?? '';
+        if (!params.startsWith('{')) continue;
         const cond = topLevel(balanced(params, 0)).map(({ text }) => /^\s*Conditions\s*:([\s\S]*)$/.exec(text)?.[1]).find((v) => v !== undefined);
         const bound = cond === undefined ? false : /content-length-range/.test(cond) || jsAssigned(t, cond, at);
         if (bound === null) continue; // Conditions: a name not assigned in this file: unknown
@@ -341,10 +344,11 @@ export const DETECTORS = [
     run(file) {
       const t = prep(file); const out = [];
       if (file.kind === 'js') {
-        // makePublic is also a method of the app's own models (page.makePublic()): only in a
-        // file that uses Google Cloud Storage or Firebase Storage.
+        // makePublic is also a method of the app's own models (page.makePublic()): read in a file
+        // that uses Google Cloud Storage or Firebase Storage, or after .file(...), the shape of
+        // GCS's API, which a route calls on a bucket imported from the app's own module (06 on PR 13).
         const gcs = /['"]@google-cloud\/storage['"]|['"]firebase-admin(?:\/storage)?['"]/.test(file.text);
-        for (const m of t.matchAll(/\.makePublic\s*\(|predefinedAcl\s*:\s*['"]publicRead['"]/g)) if (gcs || !/makePublic/.test(m[0])) out.push(hit(t, m.index, m[0]));
+        for (const m of t.matchAll(/(\.file\s*\((?:[^()]|\([^()]*\))*\)\s*)?\.makePublic\s*\(|predefinedAcl\s*:\s*['"]publicRead['"]/g)) if (gcs || m[1] || !/makePublic/.test(m[0])) out.push(hit(t, m.index, m[0].replace(/^[\s\S]*(?=\.makePublic)/, '')));
       } else {
         for (const { m, body } of blocks(t, /resource\s+"google_storage_bucket_iam_(member|binding)"\s+"[^"]+"\s*\{/g)) {
           if (/"allUsers"|"allAuthenticatedUsers"/.test(body) && /objectViewer|legacyObjectReader|objectReader/.test(body)) out.push(hit(t, m.index, `google_storage_bucket_iam_${m[1]} grants allUsers object read`));
