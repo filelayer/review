@@ -13,7 +13,7 @@ import { sqlFileTables, prismaFileModels, drizzleFileTables, uploadKeys, unscope
 const ONE_HOUR = 3600;
 const cut = (s, n = 140) => s.replace(/\s+/g, ' ').trim().slice(0, n);
 const CORE_IMPORT = /\bfrom\s*['"]@filelayer\/core['"]|\brequire\(\s*['"]@filelayer\/core['"]\s*\)|\bimport\(\s*['"]@filelayer\/core['"]\s*\)/;
-const CORE_PUT_NOTE = "Filelayer's delivery never serves an active type, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared it when it is a plain type/subtype, and as application/octet-stream otherwise, always with nosniff. Not covered if the app serves the bytes or a signed URL itself.";
+const CORE_PUT_NOTE = "Filelayer's delivery never serves an active type, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared it when it is a plain type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes itself it adds nosniff; when it redirects to a signed storage URL, the type and the disposition are signed into that URL, without nosniff. Not covered if the app serves the bytes itself or signs its own storage URL.";
 // Whether offset lies inside the arguments of the last call opened with `open` before it.
 function insideCall(text, offset, open) {
   const at = text.lastIndexOf(open, offset); if (at < 0) return false;

@@ -384,6 +384,6 @@ test('FR-U04 in files.put of @filelayer/core is a note, not a finding; the same 
     const r = await scan(dir, {});
     assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-U04').map((f) => `${f.file}:${f.line}`).sort(), ['nolib.ts:3', 'other.ts:5']);
     const notes = r.notes.filter((n) => n.startsWith('FR-U04'));
-    assert.deepEqual(notes, ["FR-U04 at core.ts:6, not a finding: contentType: req.headers['content-type'] ?? 'application/octet-stream' comes from the request, in files.put of @filelayer/core. Filelayer's delivery never serves an active type, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared it when it is a plain type/subtype, and as application/octet-stream otherwise, always with nosniff. Not covered if the app serves the bytes or a signed URL itself."]);
+    assert.deepEqual(notes, ["FR-U04 at core.ts:6, not a finding: contentType: req.headers['content-type'] ?? 'application/octet-stream' comes from the request, in files.put of @filelayer/core. Filelayer's delivery never serves an active type, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared it when it is a plain type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes itself it adds nosniff; when it redirects to a signed storage URL, the type and the disposition are signed into that URL, without nosniff. Not covered if the app serves the bytes itself or signs its own storage URL."]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

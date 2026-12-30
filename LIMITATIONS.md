@@ -122,9 +122,11 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 - **FR-U04 in `files.put` of `@filelayer/core` is a note, not a finding.** The type is taken from
   the client there too, but Filelayer's own delivery never serves a type that can run in the
   browser, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared
-  it when it is a plain type/subtype, and as application/octet-stream otherwise, always with
-  nosniff. scan cannot see how the app serves the file: if it serves the bytes or a signed URL
-  itself, the client's type counts again, and the note says so. It applies only to a `.files.put(`
+  it when it is a plain type/subtype, and as application/octet-stream otherwise. When Filelayer
+  serves the bytes itself it adds nosniff; when it redirects to a signed storage URL, the type and
+  the disposition are signed into that URL, without nosniff. scan cannot see how the app serves
+  the file: if it serves the bytes itself or signs its own storage URL, the client's type counts
+  again, and the note says so. It applies only to a `.files.put(`
   call in a file that imports `@filelayer/core`; a `put` of any other library is still a finding.
 - **FR-U04 says how the project signs its downloads, but does not decide with it.** The note counts
   each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript by whether
