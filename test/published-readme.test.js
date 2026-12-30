@@ -30,6 +30,13 @@ test('a command in a fenced block or in inline code is read, and one in plain pr
   const inline = `${README}\nOr run \`npx @filelayer/review fix .\` inline.\n`;
   assert.ok(readmeCommands(inline).some((c) => c.kind === 'fix'));
   assert.equal(readmeCommands(inline).length, readmeMentions(inline));
+  // Other launchers are mentions this check does not read: the README would fail it (06 on PR 14).
+  for (const l of ['npx --yes', 'bunx', 'pnpm dlx', 'pnpx', 'yarn dlx']) {
+    const other = `${README}\n    ${l} @filelayer/review zap .\n`;
+    assert.equal(readmeMentions(other), readmeCommands(other).length + 1, l);
+    const inProse = `${README}\nOr type ${l} @filelayer/review zap in a terminal.\n`;
+    assert.equal(readmeMentions(inProse), readmeCommands(inProse).length + 1, `${l} in prose`);
+  }
   const prose = `${README}\nOr type npx @filelayer/review lint . in a terminal.\n`;
   assert.equal(readmeMentions(prose), readmeCommands(prose).length + 1);
   // A fenced block's lines are not also read as inline code, and the fence itself is no command.

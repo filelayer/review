@@ -4,6 +4,13 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- @filelayer/review, Filelayer's free reviewer of user-file security, counts a Playwright page
+  object (a page.ts in a test folder, outside app/) as test code again. 0.3.4 read every page.* and
+  route.* as a served file wherever it was; now only those below an app/ folder, and anything under
+  pages/api/, are read inside a test folder.
+
 ## 0.3.4
 
 - @filelayer/review, Filelayer's free reviewer of user-file security, reports far fewer false

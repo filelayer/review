@@ -48,7 +48,8 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   not checked: a token made with Math.random() in a spec or a seed is no share link. `--include-tests`
   reads them. Measured on six public SaaS repositories on 30 December 2026, 19 of 58 findings of
   0.3.3 came from such files. A file the app serves is read wherever it is: a Next.js route.* or
-  page.* and anything under pages/api/, even inside a folder named tests.
+  page.* below an app/ folder and anything under pages/api/, even inside a folder named tests. A
+  page.* or route.* elsewhere (a Playwright page object in e2e/pages/) counts as test code.
 - **Presigned posts (FR-U03) are read where the call is.** Conditions given as a name are read
   from its last assignment above in the same file, and so are parameters passed as one variable
   assigned an object above; a name assigned elsewhere, such as a function's parameter, is not read
