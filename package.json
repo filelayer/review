@@ -1,7 +1,7 @@
 {
   "name": "@filelayer/review",
   "mcpName": "io.github.filelayer/review",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Free reviewer of user-file security for any app and any stack: who can read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS, inline content types. CLI, Agent Skill and MCP server. No telemetry.",
   "license": "Apache-2.0",
   "type": "module",
