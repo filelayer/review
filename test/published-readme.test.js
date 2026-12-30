@@ -31,7 +31,7 @@ test('a command in a fenced block or in inline code is read, and one in plain pr
   assert.ok(readmeCommands(inline).some((c) => c.kind === 'fix'));
   assert.equal(readmeCommands(inline).length, readmeMentions(inline));
   // Other launchers are mentions this check does not read: the README would fail it (06 on PR 14).
-  for (const l of ['npx --yes', 'bunx', 'pnpm dlx', 'pnpx', 'yarn dlx', 'npm exec', 'npx --package', 'npx --package=', 'npx -p']) {
+  for (const l of ['npx --yes', 'bunx', 'pnpm dlx', 'pnpx', 'yarn dlx', 'npm exec', 'npm exec --', 'npx --package', 'npx --package=', 'npx -p']) {
     const other = `${README}\n    ${l}${l.endsWith('=') ? '' : ' '}@filelayer/review zap .\n`;
     assert.equal(readmeMentions(other), readmeCommands(other).length + 1, l);
     const inProse = `${README}\nOr type ${l}${l.endsWith('=') ? '' : ' '}@filelayer/review zap in a terminal.\n`;
