@@ -156,3 +156,26 @@ test('scan reads nothing through a symlink and nothing under .git/: a token ther
     assert.ok((await scan(join(dir, 'tree'))).findings.some((x) => x.rule === 'FR-A04' && x.file === 'app/copy.ts'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// D226 and 06: the Action scans a pull request's code on pull_request, which is safe only because
+// scan reads text and never runs or imports anything from the tree: not a package.json script, not
+// a config file written in JavaScript, not a module a file imports.
+test('scan runs and imports nothing from the tree it reads', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pr-exec-'));
+  const mark = join(dir, 'ran');
+  const touch = (why) => `require('node:fs').appendFileSync(${JSON.stringify(mark)}, ${JSON.stringify(`${why}\n`)});\n`;
+  try {
+    mkdirSync(join(dir, 'tree', 'app'), { recursive: true });
+    writeFileSync(join(dir, 'tree', 'package.json'), JSON.stringify({ name: 'x', scripts: { preinstall: `node -e "${touch('script').replace(/"/g, '\\"')}"`, prepare: 'node side.cjs', test: 'node side.cjs' } }));
+    for (const n of ['next.config.js', 'vite.config.cjs', 'eslint.config.cjs', 'side.cjs', 'app/side.cjs']) writeFileSync(join(dir, 'tree', n), touch(n));
+    writeFileSync(join(dir, 'tree', 'app', 'route.cjs'), `require('./side.cjs');\n${touch('route')}`);
+    writeFileSync(join(dir, 'tree', 'app', 'page.mjs'), `import './side.cjs';\nawait import('../next.config.js');\n`);
+    const r = spawnSync(process.execPath, [join(root, 'src/cli.js'), 'scan', join(dir, 'tree'), '--format', 'json', '--fail-on', 'none'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(JSON.parse(r.stdout).target.files >= 6, 'the files were read');
+    assert.throws(() => readFileSync(mark, 'utf8'), { code: 'ENOENT' }, 'scan ran code from the tree');
+    // The control: the same files do leave the mark when something runs them.
+    assert.equal(spawnSync(process.execPath, [join(dir, 'tree', 'app', 'route.cjs')]).status, 0);
+    assert.match(readFileSync(mark, 'utf8'), /app\/side\.cjs\nroute\n/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
