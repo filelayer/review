@@ -18,11 +18,8 @@ inputs:
     description: Write the findings, with file, line and evidence, to the job summary, which anyone who can see the repository's workflow runs can read. Set to false to leave them out of it.
     default: 'true'
   pr-comment:
-    description: On a pull request, keep one comment listing the findings in the files it changes, edited on every push, and annotate their lines. Needs permissions pull-requests write; without it, or on a pull request from a fork, the lines are annotated and nothing fails.
+    description: On a pull request, keep one comment listing the findings in the files it changes, edited on every push, and annotate their lines. Needs permissions pull-requests write and works only with the workflow's own token, whose comments are those of github-actions[bot]; without the permission, or on a pull request from a fork, the lines are annotated and nothing fails.
     default: 'false'
-  token:
-    description: Token for the pull request comment. Only the step that writes the comment receives it, never the one that scans.
-    default: ${{ github.token }}
   category:
     description: Category code scanning keeps the report under. By default filelayer-review, followed by path when it is not the whole repository, so two folders do not replace each other's report.
     default: ''
@@ -69,10 +66,11 @@ runs:
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: ${{ steps.scan.outputs.sarif }}
-    - if: ${{ always() && inputs.pr-comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.json != '' }}
+    - name: Pull request comment
+      if: ${{ always() && inputs.pr-comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.json != '' }}
       shell: bash
       env:
-        GH_TOKEN: ${{ inputs.token }}
+        GH_TOKEN: ${{ github.token }}
         REVIEW_PATH: ${{ inputs.path }}
         REVIEW_JSON: ${{ steps.scan.outputs.json }}
         REVIEW_REPO: ${{ github.repository }}

@@ -80,6 +80,26 @@ test('no failure is swallowed: every || ends in exit 1, no continue-on-error, no
   assert.match(check, /\*-dev\*\) [^\n]*exit 1;;/, 'the -dev check does not stop the job');
 });
 
+// The one exception to N160, by design and by name (06 on PR 27): the Action's "Pull request
+// comment" step must not fail the job when GitHub refuses the comment, as it does on a pull request
+// from a fork, whose token cannot write; the lines are annotated before, so nothing is lost. Each way
+// out of that step on a failure is if ! ...; then say "<why>"; exit 0; fi, so the log says why. No
+// other step, of action.yml or of a workflow, may turn a failed command into a success that way.
+const swallow = /\bif ! [^\n]*?; then [^\n]*?\bexit 0\b/;
+test('N160 exception: only the Action\'s "Pull request comment" step ends 0 on a failure, and always says why', () => {
+  const action = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
+  const all = steps(action).filter((st) => /^\s*- /.test(st) && /\n\s+(run|uses):/.test(st));
+  const named = all.filter((st) => /^\s*- name: Pull request comment\s*$/m.test(st));
+  assert.equal(named.length, 1, 'action.yml has one step named Pull request comment');
+  const c = code(named[0]);
+  const exits = [...c.matchAll(/\bexit 0\b/g)].length;
+  assert.ok(exits >= 1);
+  assert.equal([...c.matchAll(/; then say "[^"\n]+"; exit 0; fi\b/g)].length, exits, 'every exit 0 of the comment step is: then say "<why>"; exit 0; fi');
+  assert.ok(!/\|\|/.test(c), 'the comment step uses no ||');
+  for (const st of all) if (st !== named[0]) assert.ok(!swallow.test(code(st)), `action.yml: another step ends 0 on a failure:\n${st}`);
+  for (const f of files) for (const st of steps(read(f))) assert.ok(!swallow.test(code(st)), `${f}: a step ends 0 on a failure:\n${st}`);
+});
+
 test('no key is given twice: top level, and inside each job', () => {
   for (const f of files) {
     const t = read(f);

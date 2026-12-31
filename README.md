@@ -98,8 +98,9 @@ commit sha instead.
 
 On a pull request, `pr-comment: true` keeps one comment that lists the findings in the files the
 pull request changes, edited on each push, and annotates their lines. It needs
-`permissions: pull-requests: write`; when the comment cannot be written, the step says so in the log
-and does not fail. It reads the code and runs nothing from it, so it works on `pull_request`, with no
+`permissions: pull-requests: write`, and uses the workflow's own token: the comment is recognised as
+the Action's by its author, github-actions[bot], so there is no input for another token. When the
+comment cannot be written, the step says so in the log and does not fail. It reads the code and runs nothing from it, so it works on `pull_request`, with no
 `pull_request_target` and no secret:
 
     on: pull_request
