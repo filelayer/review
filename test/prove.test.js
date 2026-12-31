@@ -143,3 +143,25 @@ test('a query value, a link secret and a path in an error are not printed, also 
   assert.ok(out.includes('https://proxy.invalid'), 'another URL in an error keeps its origin');
   assert.ok(r.proofs.some((p) => /^B DELETE \/api\/files\/f1\?token=\.\.\., then A reads/.test(p.check)), JSON.stringify(r.proofs.map((p) => p.check)));
 });
+
+test('a config that is not valid JSON is reported by place, never by its content', async () => {
+  const { execFile } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const run = (args) => new Promise((resolve) => { execFile(process.execPath, [new URL('../src/cli.js', import.meta.url).pathname, ...args], { env: { ...process.env, ...ENV }, encoding: 'utf8' }, (e, stdout, stderr) => resolve({ code: e?.code ?? 0, out: `${stdout}\n${stderr}` })); });
+  const secret = 'Xq3vR8nLp2Wz7KdT'; const value = 'Cv6Bn2Mk9Lj4';
+  const pieces = [secret, value].flatMap((s) => Array.from({ length: s.length - 3 }, (_, i) => s.slice(i, i + 4)));
+  const dir = mkdtempSync(join(tmpdir(), 'bad-json-'));
+  try {
+    // JSON.parse quotes the text next to an unexpected token: here, the link's path.
+    writeFileSync(join(dir, 'prove.json'), `{"baseUrl":"http://127.0.0.1:9","links":[{"url":/s/${secret},"state":"revoked"}]}`);
+    writeFileSync(join(dir, 'filelayer-review.json'), `{"ignore":[{"rule":"FR-U04","why":${value}}]}`);
+    for (const args of [['prove', join(dir, 'prove.json')], ['scan', dir]]) {
+      const r = await run(args);
+      assert.equal(r.code, 2, `${args[0]}: ${r.out}`);
+      assert.match(r.out, /not valid JSON|cannot read it as JSON/, r.out);
+      for (const piece of pieces) assert.ok(!r.out.includes(piece), `${args[0]}: the output holds ${piece}\n${r.out}`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

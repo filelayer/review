@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { makeClient } from '../net/client.js';
 import { newReport, addFinding } from '../report.js';
 import { UsageError } from '../scan/index.js';
+import { jsonErrorPlace } from '../json-error.js';
 
 const WORKSPACE_HEADERS = ['x-workspace-id', 'x-workspace', 'x-org-id', 'x-organization-id', 'x-tenant-id', 'x-team-id', 'x-account-id'];
 const WORKSPACE_PARAMS = ['workspace', 'workspaceId', 'workspace_id', 'org', 'orgId', 'org_id', 'organization', 'tenant', 'tenantId', 'team', 'teamId'];
@@ -26,7 +27,7 @@ const LOOPBACK = (host) => host === 'localhost' || host.endsWith('.localhost') |
 
 export function loadConfig(path) {
   let cfg;
-  try { cfg = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw new UsageError(`${path}: cannot read it as JSON (${e.message})`); }
+  try { cfg = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw new UsageError(`${path}: cannot read it as JSON (${e instanceof SyntaxError ? jsonErrorPlace(e) : e.code ?? 'error'})`); }
   return cfg;
 }
 
