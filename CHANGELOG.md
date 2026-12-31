@@ -10,8 +10,8 @@ This version fixes a note that could name the wrong library, and adds a way to t
 browser.
 
 Since 0.3.6, when the client's content type reaches files.put of @filelayer/core, FR-U04 is a note
-and not a finding, because Filelayer's own delivery never serves an active type inline. Audit then
-found that scan decided this by the file alone: any call to something.files.put in a file that
+and not a finding, because Filelayer's own delivery never serves an active type inline. The code
+review of that change found, before 0.3.6 was published, that scan decided this by the file alone: any call to something.files.put in a file that
 imports @filelayer/core counted as the library's. So a file that imports the library and also calls
 files.put on another object got a note saying the call was Filelayer's, which was false. We chose to
 ask for proof instead: the note now needs a receiver the file gets from the library, by import or
@@ -20,7 +20,7 @@ tell, as with `this.fl`, a parameter or an instance imported from another module
 finding again. That can be a finding a person then dismisses, which is the cheaper mistake. The name
 is matched across the whole file, not by scope, and LIMITATIONS says so.
 
-For the same reason, an ignore file that cannot be read, such as a folder given to --config, is now
+Separately, an ignore file that cannot be read, such as a folder given to --config, is now
 reported with its error code, as prove already did, and no longer as "not valid JSON".
 
 The README now starts with a link that runs the reviewer on StackBlitz, on a small upload route with
