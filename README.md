@@ -97,11 +97,13 @@ Up to 0.2.0, a `path` other than `.` gave code scanning the wrong file names. `v
 commit sha instead.
 
 On a pull request, `pr-comment: true` keeps one comment that lists the findings in the files the
-pull request changes, edited on each push, and annotates their lines. It needs
-`permissions: pull-requests: write`, and uses the workflow's own token: the comment is recognised as
-the Action's by its author, github-actions[bot], so there is no input for another token. When the
-comment cannot be written, the step says so in the log and does not fail. It reads the code and runs nothing from it, so it works on `pull_request`, with no
-`pull_request_target` and no secret:
+pull request changes, edited on each push, and annotates their lines. The example below gives the
+job `pull-requests: write` for the comment. The Action uses the workflow's own token and recognises
+its comment by its author, github-actions[bot], so there is no input for another token. When the
+comment cannot be written, the step says so in the log and does not fail the job. scan reads the
+code and runs nothing from it, which is why the example uses `pull_request`, with no
+`pull_request_target` and no secret. What happens on a pull request from a fork, whose token GitHub
+may not let write, has not been measured yet:
 
     on: pull_request
     permissions:
