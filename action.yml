@@ -17,6 +17,12 @@ inputs:
   job-summary:
     description: Write the findings, with file, line and evidence, to the job summary, which anyone who can see the repository's workflow runs can read. Set to false to leave them out of it.
     default: 'true'
+  pr-comment:
+    description: On a pull request, keep one comment listing the findings in the files it changes, edited on every push, and annotate their lines. Needs permissions pull-requests write; without it, or on a pull request from a fork, the lines are annotated and nothing fails.
+    default: 'false'
+  token:
+    description: Token for the pull request comment. Only the step that writes the comment receives it, never the one that scans.
+    default: ${{ github.token }}
   category:
     description: Category code scanning keeps the report under. By default filelayer-review, followed by path when it is not the whole repository, so two folders do not replace each other's report.
     default: ''
@@ -35,6 +41,7 @@ runs:
         REVIEW_CATEGORY: ${{ inputs.category }}
         REVIEW_UPLOAD: ${{ inputs.upload-sarif }}
         REVIEW_SUMMARY: ${{ inputs.job-summary }}
+        REVIEW_COMMENT: ${{ inputs.pr-comment }}
       run: |
         out="$RUNNER_TEMP/filelayer-review.$$.sarif"
         set +e
@@ -55,12 +62,46 @@ runs:
           printf '%s\t%s\n' "$mine" "$REVIEW_PATH" >> "$seen"
         fi
         if [ "$REVIEW_SUMMARY" != "false" ]; then node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format markdown --fail-on none >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ "$REVIEW_COMMENT" = "true" ]; then node "$GITHUB_ACTION_PATH/src/cli.js" scan "$REVIEW_PATH" --format json --fail-on none > "$RUNNER_TEMP/filelayer-review.$$.json" && echo "json=$RUNNER_TEMP/filelayer-review.$$.json" >> "$GITHUB_OUTPUT"; fi
         echo "sarif=$out" >> "$GITHUB_OUTPUT"
         echo "code=$code" >> "$GITHUB_OUTPUT"
     - if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif != '' }}
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: ${{ steps.scan.outputs.sarif }}
+    - if: ${{ always() && inputs.pr-comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.json != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REVIEW_PATH: ${{ inputs.path }}
+        REVIEW_JSON: ${{ steps.scan.outputs.json }}
+        REVIEW_REPO: ${{ github.repository }}
+        REVIEW_PR: ${{ github.event.pull_request.number }}
+        REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: |
+        # Never fails the job: a comment that cannot be written is said in the log, and the
+        # annotations, which need no permission, are written first.
+        say() { echo "File security review: $1"; }
+        if ! command -v gh > /dev/null; then say "gh is not on this runner, so there is no pull request comment."; exit 0; fi
+        d=$(mktemp -d "$RUNNER_TEMP/filelayer-review-pr.XXXXXX")
+        comments() { gh api --paginate "repos/$REVIEW_REPO/issues/$REVIEW_PR/comments" --jq '.[] | {id, body, user: {login: .user.login, type: .user.type}}' > "$d/comments.jsonl"; }
+        if ! gh api --paginate "repos/$REVIEW_REPO/pulls/$REVIEW_PR/files" --jq '.[].filename' > "$d/changed.txt"; then say "could not list the files this pull request changes; no comment."; exit 0; fi
+        if ! comments; then say "could not read this pull request's comments; no comment."; exit 0; fi
+        planned() { node "$GITHUB_ACTION_PATH/src/action/pr-comment.js" "$REVIEW_JSON" "$d/changed.txt" "$d/comments.jsonl" "$REVIEW_HEAD" "$REVIEW_PATH" "$d/body.md" "$d/annotations.txt"; }
+        field() { node -e 'const p = JSON.parse(process.argv[1]); const v = p[process.argv[2]]; process.stdout.write(Array.isArray(v) ? v.join(" ") : String(v ?? ""))' "$1" "$2"; }
+        if ! plan=$(planned); then say "could not plan the comment; no comment."; exit 0; fi
+        cat "$d/annotations.txt"
+        # A newer push started its own run: the comment is that run's to write.
+        if ! live=$(gh api "repos/$REVIEW_REPO/pulls/$REVIEW_PR" --jq .head.sha); then live=""; fi
+        if [ "$live" != "$REVIEW_HEAD" ]; then say "this pull request has a newer commit; that run writes the comment."; exit 0; fi
+        action=$(field "$plan" action); id=$(field "$plan" id)
+        case "$action" in
+          create) if ! gh api -X POST "repos/$REVIEW_REPO/issues/$REVIEW_PR/comments" -F body=@"$d/body.md" > /dev/null; then say "could not write the comment; the lines above are annotated."; exit 0; fi ;;
+          update) if ! gh api -X PATCH "repos/$REVIEW_REPO/issues/comments/$id" -F body=@"$d/body.md" > /dev/null; then say "could not edit the comment; the lines above are annotated."; exit 0; fi ;;
+        esac
+        # Two runs that looked at the same time can both have created one: every run keeps the
+        # oldest and deletes the others, so they agree whatever the order.
+        if comments && plan=$(planned); then for x in $(field "$plan" remove); do if ! gh api -X DELETE "repos/$REVIEW_REPO/issues/comments/$x" > /dev/null; then say "comment $x was already gone."; fi; done; fi
     - shell: bash
       env:
         CODE: ${{ steps.scan.outputs.code }}

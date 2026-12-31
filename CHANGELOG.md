@@ -28,6 +28,17 @@ three mistakes in demo/, with nothing to install. The demo installs a fixed vers
 this README belongs to, rather than whatever is latest: it changes only with a release, and a check
 in verify fails if the two differ. demo/ is not part of the package.
 
+## Unreleased
+
+The GitHub Action can now comment on pull requests. With `pr-comment: true` it keeps one comment
+that lists the findings in the files a pull request changes, edits it on each push, and annotates
+their lines. Text from the pull request, such as a file name or a line of evidence, only appears
+inside code spans, so it cannot mention anyone, add a link or HTML, or start another workflow
+command in the log. Only the step that writes the comment gets the token, and it never fails the
+job: if the comment cannot be written, the log says why. When two runs on the same pull request
+both write a comment, each keeps the oldest and deletes the rest; a test plays every order of the
+two runs' steps and finds one comment at the end of each.
+
 ## 0.3.6
 
 - prove no longer prints anything of a share link's secret, nor the path of a URL an app answers
