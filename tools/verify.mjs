@@ -9,6 +9,7 @@ const steps = [
   ['check:neutral-fixes', ['node', 'tools/check-neutral-fixes.mjs']],
   ['check:coming-soon-roadmap', ['node', 'tools/check-coming-soon-roadmap.mjs']],
   ['check:skill', ['node', 'tools/gen-skill.mjs', '--check']],
+  ['check:demo-version', ['node', 'tools/check-demo-version.mjs']],
   ['check:tarball', ['node', 'tools/check-tarball.mjs']],
   ['check:mutation', ['node', 'tools/check-mutation.mjs']],
 ];

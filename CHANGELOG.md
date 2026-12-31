@@ -23,8 +23,10 @@ is matched across the whole file, not by scope, and LIMITATIONS says so.
 For the same reason, an ignore file that cannot be read, such as a folder given to --config, is now
 reported with its error code, as prove already did, and no longer as "not valid JSON".
 
-The README now starts with a link that runs the published reviewer on StackBlitz, on a small upload
-route with three mistakes in demo/, with nothing to install. demo/ is not part of the package.
+The README now starts with a link that runs the reviewer on StackBlitz, on a small upload route with
+three mistakes in demo/, with nothing to install. The demo installs a fixed version from npm, the one
+this README belongs to, rather than whatever is latest: it changes only with a release, and a check
+in verify fails if the two differ. demo/ is not part of the package.
 
 ## 0.3.6
 
