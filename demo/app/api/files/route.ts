@@ -25,3 +25,4 @@ export async function POST(req: Request) {
   const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: 'uploads', Key: key, ContentType: contentType }), { expiresIn: 300 });
   return Response.json({ url });
 }
+// The end-to-end job of the GitHub Action's pull request comment reads its findings in this file.

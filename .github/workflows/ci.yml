@@ -48,9 +48,13 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then echo "Not a pull request: nothing to check."; exit 0; fi
           if [ "$HEAD_REPO" != "$REPO" ]; then echo "A pull request from a fork: its token cannot comment, nothing to check."; exit 0; fi
+          # As the Action does: a newer push has its own run, which writes and checks the comment.
+          live=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          if [ "$live" != "$HEAD" ]; then echo "This pull request has a newer commit: its run checks the comment."; exit 0; fi
           changed=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' | awk '$0 == "demo/app/api/files/route.ts" { n++ } END { print n + 0 }')
           gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- filelayer-review:pr-comment -->"))) | .body | @base64' > ours.txt
           n=$(wc -l < ours.txt | tr -d ' ')

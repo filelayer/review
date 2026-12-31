@@ -98,6 +98,8 @@ test('no failure is swallowed: every || ends in exit 1, no continue-on-error, no
 // exit 0 passed the one-line pattern this test had first).
 const EXIT0 = {
   'mcp-registry.yml': { 'Wait until npm serves this version': 1, 'The registry serves this version': 1 },
+  // Not a pull request; a fork, whose token cannot comment; a newer commit, whose run checks.
+  'ci.yml': { "One comment of ours, with demo's findings when the pull request changes demo/": 3 },
 };
 test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, always after saying why, and in the named steps that have nothing to do', () => {
   const action = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
@@ -123,6 +125,19 @@ test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, 
   }
   assert.equal(named, 1, 'action.yml has one step named Pull request comment');
   for (const [f, byName] of Object.entries(EXIT0)) for (const n of Object.keys(byName)) assert.ok(steps(read(f)).some((st) => /^\s*- name: (.+?)\s*$/m.exec(st.split('\n')[0])?.[1] === n), `${f}: no step named ${n}`);
+});
+
+// 06 on the end-to-end job: two pushes in a row, and the older run, if cancel-in-progress is late,
+// would find no comment (the Action of a stale run writes none) and fail. Its check step reads the
+// pull request's head first, as the Action does, and stops when it is no longer its own.
+test('action-e2e checks the comment only when its commit is still the head of the pull request', () => {
+  const st = steps(read('ci.yml')).find((x) => /- name: One comment of ours/.test(x));
+  assert.ok(st, 'ci.yml has the check step');
+  const c = code(st);
+  assert.match(c, /^\s+HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \}\}\s*$/m);
+  const head = c.search(/live=\$\(gh api "repos\/\$REPO\/pulls\/\$PR" --jq \.head\.sha\)\n\s+if \[ "\$live" != "\$HEAD" \]; then echo "[^"]+"; exit 0; fi/);
+  assert.ok(head > 0, 'the step reads the head of the pull request and stops when it is not its commit');
+  assert.ok(head < c.indexOf('ours.txt'), 'the head is read before the comments are');
 });
 
 test('no key is given twice: top level, and inside each job', () => {
