@@ -33,10 +33,19 @@ const steps = (t) => {
   return out;
 };
 
+// One exception, for ci.yml only: \`uses: ./\`, the Action of the commit being tested, which the
+// end-to-end job of the pull request comment runs (D226). It names no other repository and no
+// version, so there is nothing to pin: it is the checked-out code itself. Any other local path, and
+// ./ in any other workflow or in action.yml, still has to be a pinned sha.
 test('every action in every workflow (and action.yml) is pinned to a full commit sha', () => {
   for (const [name, text] of [...files.map((f) => [f, read(f)]), ['action.yml', readFileSync(new URL('../action.yml', import.meta.url), 'utf8')]]) {
-    for (const m of text.matchAll(/uses:\s*([^\s#]+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, `${name}: ${m[1]}`);
+    for (const m of text.matchAll(/uses:\s*([^\s#]+)/g)) {
+      if (name === 'ci.yml' && m[1] === './') continue;
+      assert.match(m[1], /@[0-9a-f]{40}$/, `${name}: ${m[1]}`);
+    }
   }
+  const local = [...code(read('ci.yml')).matchAll(/uses:\s*(\.[^\s#]*)/g)].map((m) => m[1]);
+  assert.ok(local.every((u) => u === './'), `ci.yml: a local action other than ./: ${local}`);
 });
 
 test('no workflow holds an npm token or writes outside publish; id-token only in the publish job and the registry job', () => {
