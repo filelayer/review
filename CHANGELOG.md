@@ -6,10 +6,13 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
-One scan now reads at most 50 000 files and 256 MB of them. Every file read stays in memory until
-the rules have run, so a folder built to be huge, such as a pull request the GitHub Action reviews,
-could exhaust it. Past either limit scan stops, and the report names the first file it did not
-read, in the list of what was not checked.
+One scan now reads at most 50 000 files and 256 MB of them, and looks at most at 200 000 files and
+folders, skipped ones included. Every file read stays in memory until the rules have run, so a folder
+built to be huge, such as a pull request the GitHub Action reviews, could make scan read without end.
+Past any limit scan stops reading, and the report names the first file or folder it did not look at,
+in the list of what was not checked. The numbers are a choice, not a measurement. Folders are now read
+one name at a time, and of the files skipped as tests or generated code only the paths the report
+shows are kept.
 
 ## 0.3.7
 

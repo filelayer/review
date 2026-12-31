@@ -434,16 +434,41 @@ test('scan stops after the most files or bytes one scan reads, and says where', 
     const all = scan(dir);
     assert.equal(all.target.files, 4);
     assert.ok(all.findings.some((f) => f.file === 'b/route.ts'));
-    assert.ok(!all.notChecked.some((n) => /stopped after/.test(n.reason)));
-    const byFiles = scan(dir, { limits: { files: 2, bytes: 1e9 } });
+    assert.ok(!all.notChecked.some((n) => /stopped reading after/.test(n.reason)));
+    const byFiles = scan(dir, { limits: { files: 2, bytes: 1e9, entries: 1e9 } });
     assert.equal(byFiles.target.files, 2);
-    const nf = byFiles.notChecked.find((n) => /stopped after/.test(n.reason));
+    const nf = byFiles.notChecked.find((n) => /stopped reading after/.test(n.reason));
     assert.ok(nf, JSON.stringify(byFiles.notChecked));
     assert.equal(nf.what, "a/3.ts and every file after it in the folder's order");
-    assert.match(nf.reason, /^stopped after 2 files and 0 MB read, the most one scan reads \(2 files\); scan a smaller folder$/);
+    assert.match(nf.reason, /^stopped reading after 2 files and 0 MB read, the most one scan looks at \(2 files\); scan a smaller folder$/);
     assert.ok(!byFiles.findings.some((f) => f.file === 'b/route.ts'), 'nothing after the stop is read, in a later folder either');
-    const byBytes = scan(dir, { limits: { files: 1e9, bytes: 50 } });
+    const byBytes = scan(dir, { limits: { files: 1e9, bytes: 50, entries: 1e9 } });
     assert.equal(byBytes.target.files, 2);
-    assert.match(byBytes.notChecked.find((n) => /stopped after/.test(n.reason)).reason, /\(0 MB\)/);
+    assert.match(byBytes.notChecked.find((n) => /stopped reading after/.test(n.reason)).reason, /\(0 MB\)/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 06 on PR 28: what the walk skips counts too. A tree of only test files keeps no file, so the file
+// and byte limits never come, and every name it looks at still costs memory.
+test('scan stops after the most entries one scan looks at, kept or skipped, and keeps only the skipped paths it shows', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scan-entries-'));
+  try {
+    mkdirSync(join(dir, 'a__tests__')); mkdirSync(join(dir, 'b', '__tests__'), { recursive: true });
+    for (let i = 0; i < 10; i++) writeFileSync(join(dir, 'a__tests__', `t${i}.test.ts`), 'export {};\n');
+    for (let i = 0; i < 15; i++) writeFileSync(join(dir, 'b', '__tests__', `t${String(i).padStart(2, '0')}.test.ts`), 'export {};\n');
+    for (let i = 0; i < 30; i++) { mkdirSync(join(dir, 'c', `p${String(i).padStart(2, '0')}`, '__generated__'), { recursive: true }); writeFileSync(join(dir, 'c', `p${String(i).padStart(2, '0')}`, '__generated__', 'g.ts'), 'export {};\n'); }
+    const all = scan(dir, { limits: { files: 1e9, bytes: 1e9, entries: 1e9 } });
+    assert.equal(all.target.files, 0);
+    assert.match(all.notChecked.find((n) => /generated or minified/.test(n.what)).what, /^30 generated or minified code files: c\/p00\/__generated__\/g\.ts, .* and 10 more$/);
+    assert.match(all.notChecked.find((n) => /test, fixture/.test(n.what)).what, /^25 test, fixture or seed code files, in a__tests__, b\/__tests__$/);
+    // 3 at the top, 10 in a__tests__, 1 in b: 14 looked at, and b/__tests__ has 15 more names than the 6 left.
+    for (let run = 0; run < 3; run++) {
+      const r = scan(dir, { limits: { files: 1e9, bytes: 1e9, entries: 20 } });
+      const st = r.notChecked.find((n) => /stopped reading after/.test(n.reason));
+      assert.ok(st, JSON.stringify(r.notChecked));
+      assert.equal(st.what, "b/__tests__/ and every file after it in the folder's order");
+      assert.match(st.reason, /\(20 files and folders\)/);
+      assert.match(r.notChecked.find((n) => /test, fixture/.test(n.what)).what, /^10 test, fixture or seed code files, in a__tests__$/);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
