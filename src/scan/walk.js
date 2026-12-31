@@ -8,6 +8,10 @@ const SECRET = [/^\.env/i, /\.(pem|key|p12|pfx|jks|keystore|crt|cer)$/i, /^id_(r
 export const ANALYSED = { js: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx'], terraform: ['.tf'], json: ['.json'], yaml: ['.yaml', '.yml'], sql: ['.sql'], firebase: ['.rules'], python: ['.py'], prisma: ['.prisma'] };
 const NOT_ANALYSED = { '.rb': 'Ruby', '.go': 'Go', '.php': 'PHP', '.java': 'Java', '.kt': 'Kotlin', '.cs': 'C#', '.rs': 'Rust', '.ex': 'Elixir', '.exs': 'Elixir', '.swift': 'Swift', '.dart': 'Dart', '.scala': 'Scala' };
 const MAX = 1024 * 1024;
+// What one scan reads in all: every file read is kept in memory until the rules have run, so a tree
+// built to be huge (a pull request the Action reviews, 06 on D226) could otherwise exhaust it. Past
+// either limit the walk stops, and the report names the first file it did not read.
+export const LIMITS = { files: 50_000, bytes: 256 * 1024 * 1024 };
 // Code nobody in the project wrote: a generated file says so near its top, and a bundled or minified
 // one has very long lines. Both are skipped and counted, never read: a pattern in a 100 000-character
 // line of a dependency's runtime is not a finding about the app (cold measurement of 0.1.0, 18 Dec:
@@ -60,13 +64,15 @@ export function kindOf(name) {
 }
 
 // tick(count) is called at every entry, with the files kept so far, so that scan can tell a long read.
-export function walk(root, tick = () => {}, { includeTests = false } = {}) {
+export function walk(root, tick = () => {}, { includeTests = false, limits = LIMITS } = {}) {
   const files = [];
-  const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: [], notAnalysed: {}, tests: [] };
+  const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: [], notAnalysed: {}, tests: [], stopped: null };
+  let bytes = 0;
   const visit = (dir) => {
     let names;
     try { names = readdirSync(dir); } catch { return; }
     for (const name of names.sort()) {
+      if (stats.stopped) return;
       tick(files.length);
       const abs = join(dir, name);
       let st;
@@ -86,6 +92,11 @@ export function walk(root, tick = () => {}, { includeTests = false } = {}) {
       const rel = relative(root, abs).split('\\').join('/');
       if (CODE_KINDS.has(kind) && GENERATED_PATH.test(`/${rel}`)) { stats.notWrittenHere.push(rel); continue; }
       if (CODE_KINDS.has(kind) && !includeTests && isTestPath(rel)) { stats.tests.push(rel); continue; }
+      if (files.length >= limits.files || bytes + st.size > limits.bytes) {
+        stats.stopped = { at: rel, files: files.length, bytes, limit: files.length >= limits.files ? `${limits.files} files` : `${Math.round(limits.bytes / 1024 / 1024)} MB` };
+        return;
+      }
+      bytes += st.size;
       const text = readFileSync(abs, 'utf8');
       if (CODE_KINDS.has(kind) && notWrittenHere(text)) { stats.notWrittenHere.push(rel); continue; }
       files.push({ rel, kind, text });

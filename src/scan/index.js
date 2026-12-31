@@ -39,7 +39,7 @@ export function scan(dir, options = {}) {
   // the CLI says which folder it is still reading. It is checked as the read goes, with no timer.
   const started = Date.now(); const slowAfter = options.slowAfterMs ?? 10_000; let said = !options.onSlow;
   const tick = (count) => { if (!said && Date.now() - started >= slowAfter) { said = true; options.onSlow(Math.round((Date.now() - started) / 1000), count); } };
-  const { files, stats } = walk(root, tick, { includeTests: options.includeTests });
+  const { files, stats } = walk(root, tick, { includeTests: options.includeTests, ...(options.limits ? { limits: options.limits } : {}) });
   const report = newReport({ kind: 'code', dir: options.displayDir ?? dir, files: files.length });
   report.suppressed = [];
 
@@ -109,6 +109,7 @@ export function scan(dir, options = {}) {
   const kinds = [...new Set(files.map((f) => f.kind))];
   report.checked.push(`${files.length} files (${kinds.join(', ') || 'none'})`, `static rules ${staticRules.join(' ')}`);
   for (const [lang, n] of Object.entries(stats.notAnalysed)) report.notChecked.push({ what: `${n} ${lang} files`, reason: 'this language is not analysed yet' });
+  if (stats.stopped) report.notChecked.push({ what: `${stats.stopped.at} and every file after it in the folder's order`, reason: `stopped after ${stats.stopped.files} files and ${Math.round(stats.stopped.bytes / 1024 / 1024)} MB read, the most one scan reads (${stats.stopped.limit}); scan a smaller folder` });
   if (stats.tooLarge) report.notChecked.push({ what: `${stats.tooLarge} files over 1 MB`, reason: 'skipped' });
   if (stats.notWrittenHere.length) {
     const n = stats.notWrittenHere.length; const shown = stats.notWrittenHere.slice(0, 20);

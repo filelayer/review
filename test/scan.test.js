@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { listFixtures, scanOne, FIXTURES } from './fixtures.js';
@@ -420,5 +420,30 @@ test('FR-U04 in files.put of @filelayer/core is a note, not a finding; the same 
     assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-U04').map((f) => `${f.file}:${f.line}`).sort(), ['nolib.ts:3', 'other.ts:5']);
     const notes = r.notes.filter((n) => n.startsWith('FR-U04'));
     assert.deepEqual(notes, ["FR-U04 at core.ts:6, not a finding: contentType: req.headers['content-type'] ?? 'application/octet-stream' comes from the request, in files.put of @filelayer/core. Filelayer's delivery never serves an active type, such as HTML, SVG, XML or script, inline. Any other type is served as the client declared it when it is a plain type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes it adds nosniff; when it redirects, the type and the disposition are signed into the URL. Not covered if the app serves the bytes itself or builds its own signed URL."]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 06 on D226: a tree built to be huge cannot make one scan hold it all in memory. Past a total of
+// files or bytes read, the walk stops and the report names where; what it read is still reviewed.
+test('scan stops after the most files or bytes one scan reads, and says where', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scan-limits-'));
+  try {
+    mkdirSync(join(dir, 'a')); mkdirSync(join(dir, 'b'));
+    for (const n of ['1', '2', '3']) writeFileSync(join(dir, 'a', `${n}.ts`), "export const x = 1;\n");
+    writeFileSync(join(dir, 'b', 'route.ts'), readFileSync(new URL('../demo/app/api/files/route.ts', import.meta.url), 'utf8'));
+    const all = scan(dir);
+    assert.equal(all.target.files, 4);
+    assert.ok(all.findings.some((f) => f.file === 'b/route.ts'));
+    assert.ok(!all.notChecked.some((n) => /stopped after/.test(n.reason)));
+    const byFiles = scan(dir, { limits: { files: 2, bytes: 1e9 } });
+    assert.equal(byFiles.target.files, 2);
+    const nf = byFiles.notChecked.find((n) => /stopped after/.test(n.reason));
+    assert.ok(nf, JSON.stringify(byFiles.notChecked));
+    assert.equal(nf.what, "a/3.ts and every file after it in the folder's order");
+    assert.match(nf.reason, /^stopped after 2 files and 0 MB read, the most one scan reads \(2 files\); scan a smaller folder$/);
+    assert.ok(!byFiles.findings.some((f) => f.file === 'b/route.ts'), 'nothing after the stop is read, in a later folder either');
+    const byBytes = scan(dir, { limits: { files: 1e9, bytes: 50 } });
+    assert.equal(byBytes.target.files, 2);
+    assert.match(byBytes.notChecked.find((n) => /stopped after/.test(n.reason)).reason, /\(0 MB\)/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
