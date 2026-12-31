@@ -61,6 +61,7 @@ export function scan(dir, options = {}) {
         if (h.notChecked) { report.notChecked.push({ what: `${d.rule} at ${file.rel}:${h.line}`, reason: h.notChecked }); continue; }
         if (ignored(d.rule, file.rel, h.line)) continue;
         const key = `${d.rule} ${h.line} ${file.rel}`; if (seen.has(key)) continue; seen.add(key);
+        if (h.asNote) { report.notes.push(`${d.rule} at ${file.rel}:${h.line}, not a finding: ${h.evidence}, in files.put of @filelayer/core. ${h.asNote}`); continue; }
         addFinding(report, { rule: d.rule, file: file.rel, line: h.line, evidence: h.evidence });
         if (h.table) ownerless.set(report.findings[report.findings.length - 1], h.table);
       }

@@ -18,6 +18,14 @@ content types served inline. Made by Filelayer, Apache-2.0.
   and the like, and an app/ folder inside a test folder (a page.ts in e2e/app/login/). Run on the twelve public repositories of the
   two earlier passes, this skips four more files, all test fixtures, and changes no finding.
 
+- In files.put of @filelayer/core, a content type taken from the client (FR-U04) is reported as a
+  note instead of a finding. Filelayer's delivery never serves an active type, such as HTML, SVG,
+  XML or script, inline, and any other type is served as the client declared it when it is a plain
+  type/subtype, and as application/octet-stream otherwise. When Filelayer serves the bytes it adds
+  nosniff; when it redirects, the type and the disposition are signed into the URL. The note says
+  it is not covered if the app serves the bytes itself or builds its own signed URL. The same type in any other put is still a finding.
+  Found by running the reviewer on Filelayer's own examples, where it was the only finding.
+
 ## 0.3.5
 
 - @filelayer/review, Filelayer's free reviewer of user-file security, counts a Playwright page
