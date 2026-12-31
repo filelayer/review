@@ -19,3 +19,47 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm run verify
+  # The pull request comment, end to end, against GitHub itself (D226): runs this commit's Action on
+  # demo/ and reads the comment back. On a push to main, and on a pull request from a fork, whose
+  # token cannot write, it checks nothing and says so.
+  action-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: action-e2e-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./
+        with:
+          path: demo
+          fail-on: none
+          upload-sarif: 'false'
+          pr-comment: 'true'
+      - name: One comment of ours, with demo's findings when the pull request changes demo/
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "Not a pull request: nothing to check."; exit 0; fi
+          if [ "$HEAD_REPO" != "$REPO" ]; then echo "A pull request from a fork: its token cannot comment, nothing to check."; exit 0; fi
+          changed=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' | awk '$0 == "demo/app/api/files/route.ts" { n++ } END { print n + 0 }')
+          gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- filelayer-review:pr-comment -->"))) | .body | @base64' > ours.txt
+          n=$(wc -l < ours.txt | tr -d ' ')
+          echo "demo/app/api/files/route.ts changed: $changed; comments of ours: $n"
+          if [ "$n" -gt 1 ]; then echo "More than one comment of ours."; exit 1; fi
+          if [ "$changed" -gt 0 ]; then
+            if [ "$n" != "1" ]; then echo "The pull request changes demo's route and there is no comment."; exit 1; fi
+            body=$(base64 -d < ours.txt)
+            for rule in FR-A04 FR-U03 FR-U04; do
+              if ! printf '%s' "$body" | grep -q "rules/$rule.md"; then echo "The comment does not list $rule."; exit 1; fi
+            done
+          fi
