@@ -17,8 +17,8 @@ export async function GET(req: Request) {
   return new Response(obj.Body as any);
 }
 
-// Upload: the size is not limited, and the content type is whatever the client says, so an HTML or SVG file can be stored as
-// text/html and later served inline from the app's domain.
+// Upload: the size is not limited, and the content type is whatever the client says, so an HTML
+// or SVG file can be stored as text/html and later served inline from the app's domain.
 export async function POST(req: Request) {
   const { name, contentType } = await req.json();
   const key = `${crypto.randomUUID()}-${name}`;

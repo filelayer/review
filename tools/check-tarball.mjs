@@ -43,7 +43,7 @@ try {
   // A relative link in a shipped page must lead to a shipped file.
   const shipped = join(app, 'node_modules', '@filelayer', 'review');
   for (const f of ['README.md', 'LIMITATIONS.md', 'CHANGELOG.md', 'docs/DESIGN.md']) for (const m of readFileSync(join(shipped, f), 'utf8').matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)) if (!existsSync(join(shipped, dirname(f), m[1]))) problems.push(`${f} links to ${m[1]}, which is not in the tarball`);
-  for (const f of ['test', 'tools', 'evals', 'action.yml', '.git']) if (existsSync(join(app, 'node_modules', '@filelayer', 'review', f))) problems.push(`tarball ships ${f}`);
+  for (const f of ['test', 'tools', 'evals', 'demo', 'action.yml', '.git']) if (existsSync(join(app, 'node_modules', '@filelayer', 'review', f))) problems.push(`tarball ships ${f}`);
 } catch (e) { problems.push(e.message); } finally { rmSync(tmp, { recursive: true, force: true }); }
 if (problems.length) { console.error(`check:tarball FAILED\n${problems.join('\n')}`); process.exit(1); }
 console.log('check:tarball ok: packed, installed in an empty folder, and the installed bin ran rules, scan, skill print, url and MCP');

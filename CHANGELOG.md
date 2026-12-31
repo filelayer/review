@@ -6,13 +6,25 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
-- FR-U04 is a note, not a finding, only when the receiver of files.put is a name the file gets from
-  @filelayer/core, such as `const fl = await Filelayer.quickstart()`. In 0.3.6 any `.files.put(` in a
-  file that imports the library was taken for the library's own, so another object's put there was
-  a note that named @filelayer/core wrongly. `this.fl`, a parameter or an instance imported from
-  another module of the app is now a finding, as scan cannot tell it from another library's put.
-- An ignore file that cannot be read, such as a folder given to --config, is reported with its error
-  code, as prove already does, instead of "not valid JSON".
+This version fixes a note that could name the wrong library, and adds a way to try the reviewer in a
+browser.
+
+Since 0.3.6, when the client's content type reaches files.put of @filelayer/core, FR-U04 is a note
+and not a finding, because Filelayer's own delivery never serves an active type inline. Audit then
+found that scan decided this by the file alone: any call to something.files.put in a file that
+imports @filelayer/core counted as the library's. So a file that imports the library and also calls
+files.put on another object got a note saying the call was Filelayer's, which was false. We chose to
+ask for proof instead: the note now needs a receiver the file gets from the library, by import or
+from a variable set from one, such as `const fl = await Filelayer.quickstart()`. When scan cannot
+tell, as with `this.fl`, a parameter or an instance imported from another module of the app, it is a
+finding again. That can be a finding a person then dismisses, which is the cheaper mistake. The name
+is matched across the whole file, not by scope, and LIMITATIONS says so.
+
+For the same reason, an ignore file that cannot be read, such as a folder given to --config, is now
+reported with its error code, as prove already did, and no longer as "not valid JSON".
+
+The README now starts with a link that runs the published reviewer on StackBlitz, on a small upload
+route with three mistakes in demo/, with nothing to install. demo/ is not part of the package.
 
 ## 0.3.6
 
