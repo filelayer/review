@@ -21,6 +21,36 @@ function insideCall(text, offset, open) {
   for (let i = at + open.length; i < offset; i++) { const c = text[i]; if (c === '(') depth++; else if (c === ')' && --depth < 0) return false; }
   return true;
 }
+// N14 (06 on PR 20): the note is about Filelayer's own put, so the receiver of .files.put( has to be a
+// name this file gets from @filelayer/core: an import of it, or a variable set from one, as in
+// `const fl = await Filelayer.quickstart()`, `new Filelayer(...)` or `filelayer(...)`. Any other
+// receiver, `this.fl`, a parameter or a name imported from another module, cannot be told apart from
+// another library's put, so it stays a finding.
+const IDENT = /^[A-Za-z_$][\w$]*$/;
+function coreNames(text) {
+  const names = new Set();
+  const add = (n) => { n = n.trim(); if (IDENT.test(n)) names.add(n); };
+  // import Default, { A, B as C } from '@filelayer/core'; import * as ns from '@filelayer/core'
+  for (const m of text.matchAll(/\bimport\s+(?!type\s)([^;'"]*?)\s*from\s*['"]@filelayer\/core['"]/g)) {
+    const clause = m[1].replace(/\{[^}]*\}/, (b) => { for (const part of b.slice(1, -1).split(',')) add(part.replace(/^\s*type\s+/, '').split(/\s+as\s+/).pop()); return ''; });
+    const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause);
+    if (ns) names.add(ns[1]); else for (const d of clause.split(',')) add(d);
+  }
+  // const { A, B: C } = require('@filelayer/core'); const core = await import('@filelayer/core')
+  for (const m of text.matchAll(/\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?(?:require|import)\(\s*['"]@filelayer\/core['"]\s*\)/g)) {
+    if (m[1].startsWith('{')) for (const part of m[1].slice(1, -1).split(',')) add(part.split(':').pop());
+    else names.add(m[1]);
+  }
+  // const fl = await Filelayer.quickstart(...), new Filelayer(...), core.filelayer(...)
+  for (const m of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=\s*(?:await\s+)?(?:new\s+)?([A-Za-z_$][\w$]*)/g)) if (names.has(m[2])) names.add(m[1]);
+  return names;
+}
+// Whether the .files.put( call around offset is made on a name from @filelayer/core.
+function coreReceiver(text, offset) {
+  const at = text.lastIndexOf('.files.put(', offset); if (at < 0) return false;
+  const r = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*$/.exec(text.slice(0, at));
+  return !!r && coreNames(text).has(r[1]);
+}
 const hit = (text, offset, evidence, extra = {}) => ({ line: lineAt(text, offset), evidence: cut(evidence), ...extra });
 
 const REQUEST = /(searchParams\.get\(|\breq\.(body|query|params|headers)\b|\brequest\.(body|query|params)\b|\bctx\.(query|params|request\.body)\b|\bc\.req\.(query|param|header|json)\b|\b(req|request)\.headers\.get\(|\breq\.get\(|\bformData\.get\(|\bbody\.[A-Za-z_]|\bfile\.type\b)/;
@@ -522,7 +552,7 @@ export const DETECTORS = [
         const v = m[2].trim();
         if (!REQUEST.test(v) && !fromBody.has(v)) continue;
         const scope = speaksFor(file, m.index, { middleware: true }); if (scope === null) break;
-        const core = CORE_IMPORT.test(t) && insideCall(t, m.index, '.files.put(');
+        const core = CORE_IMPORT.test(t) && insideCall(t, m.index, '.files.put(') && coreReceiver(t, m.index);
         out.push(...unlessSaid(scope(TYPE_LIST), hit(t, m.index, `${m[1]}: ${v} comes from the request`, core ? { asNote: CORE_PUT_NOTE } : {})));
       }
       return out;

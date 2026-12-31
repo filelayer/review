@@ -371,6 +371,38 @@ test('test, fixture and seed code is skipped and counted; --include-tests reads 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('an ignore file that cannot be read is reported by its error code, not as invalid JSON', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ignore-dir-'));
+  try {
+    // a folder where the file should be: reading it fails with EISDIR, which is not a JSON error
+    mkdirSync(join(dir, 'cfg'));
+    const { loadIgnores } = await import('../src/scan/index.js');
+    assert.throws(() => loadIgnores(dir, join(dir, 'cfg')), (e) => e instanceof UsageError && /: cannot read it \(EISDIR\)$/.test(e.message));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('FR-U04 is a note only when the receiver of files.put is a name from @filelayer/core (N14)', async () => {
+  const { scan } = await import('../src/scan/index.js');
+  const dir = mkdtempSync(join(tmpdir(), 'fr-u04-n14-'));
+  const put = (recv) => `  await ${recv}.files.put(body, { contentType: req.headers['content-type'] });\n`;
+  const fn = (recv) => `export async function up(req, body) {\n${put(recv)}}\n`;
+  try {
+    // receivers from the library: a note each
+    writeFileSync(join(dir, 'quick.ts'), `import { Filelayer } from '@filelayer/core';\nconst fl = await Filelayer.quickstart();\n${fn('fl')}`);
+    writeFileSync(join(dir, 'typed.ts'), `import { Filelayer as FL, type Options } from '@filelayer/core';\nconst files: FL = new FL(pool, storage);\n${fn('files')}`);
+    writeFileSync(join(dir, 'ns.ts'), `import * as core from '@filelayer/core';\nconst fl = core.Filelayer.quickstart();\n${fn('fl')}`);
+    writeFileSync(join(dir, 'req.js'), `const { Filelayer } = require('@filelayer/core');\nconst fl = new Filelayer(pool, storage);\n${fn('fl')}`);
+    // the file imports the library, but this put is not on a name from it: findings
+    writeFileSync(join(dir, 'other.ts'), `import { Filelayer } from '@filelayer/core';\nimport { store } from './store';\nconst fl = new Filelayer(pool, storage);\n${fn('store')}`);
+    // a module-level fl from the library does not make this.fl one
+    writeFileSync(join(dir, 'this.ts'), `import { Filelayer } from '@filelayer/core';\nconst fl = new Filelayer(pool, storage);\nexport class Up {\n  async up(req, body) {\n  ${put('this.fl')}  }\n}\n`);
+    writeFileSync(join(dir, 'param.ts'), `import type { Filelayer } from '@filelayer/core';\nexport async function up(fl, req, body) {\n${put('fl')}}\n`);
+    const r = await scan(dir, {});
+    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-U04').map((f) => f.file).sort(), ['other.ts', 'param.ts', 'this.ts']);
+    assert.deepEqual(r.notes.filter((n) => n.startsWith('FR-U04')).map((n) => n.split(':')[0].replace('FR-U04 at ', '')).sort(), ['ns.ts', 'quick.ts', 'req.js', 'typed.ts']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('FR-U04 in files.put of @filelayer/core is a note, not a finding; the same type in another put is a finding', async () => {
   const { scan } = await import('../src/scan/index.js');
   const dir = mkdtempSync(join(tmpdir(), 'fr-u04-core-'));
