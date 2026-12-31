@@ -4,7 +4,7 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
-## Unreleased
+## 0.3.6
 
 - prove no longer prints anything of a share link's secret, nor the path of a URL an app answers
   with. From 0.2.0 to 0.3.5:
