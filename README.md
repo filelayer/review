@@ -1,5 +1,10 @@
 # @filelayer/review
 
+Try it in your browser, with nothing to install: [a small upload route with three mistakes, reviewed
+live on StackBlitz](https://stackblitz.com/github/filelayer/review/tree/main/demo?file=app/api/files/route.ts&terminalHeight=70).
+
+![The demo on StackBlitz: npm start runs @filelayer/review on the upload route, and the terminal lists one confirmed and two suspected findings](https://raw.githubusercontent.com/filelayer/review/main/docs/review-demo.gif)
+
 A free reviewer of user-file security for any app and any stack. It answers one
 question: can someone read, change or delete files that are not theirs?
 
