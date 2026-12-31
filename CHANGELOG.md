@@ -4,6 +4,16 @@
 read or write whose files, buckets, signed and public URLs, link expiry and revocation, CORS and
 content types served inline. Made by Filelayer, Apache-2.0.
 
+## Unreleased
+
+- FR-U04 is a note, not a finding, only when the receiver of files.put is a name the file gets from
+  @filelayer/core, such as `const fl = await Filelayer.quickstart()`. In 0.3.6 any `.files.put(` in a
+  file that imports the library was taken for the library's own, so another object's put there was
+  a note that named @filelayer/core wrongly. `this.fl`, a parameter or an instance imported from
+  another module of the app is now a finding, as scan cannot tell it from another library's put.
+- An ignore file that cannot be read, such as a folder given to --config, is reported with its error
+  code, as prove already does, instead of "not valid JSON".
+
 ## 0.3.6
 
 - prove no longer prints anything of a share link's secret, nor the path of a URL an app answers

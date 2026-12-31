@@ -126,7 +126,12 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   serves the bytes it adds nosniff; when it redirects, the type and the disposition are signed into
   the URL. scan cannot see how the app serves the file: if it serves the bytes itself or builds its
   own signed URL, the client's type counts again, and the note says so. It applies only to a `.files.put(`
-  call in a file that imports `@filelayer/core`; a `put` of any other library is still a finding.
+  call whose receiver is a name the same file gets from `@filelayer/core`: one it imports, or a variable
+  set from one, such as `const fl = await Filelayer.quickstart()` or `new Filelayer(...)`. Any other
+  receiver is still a finding, even in a file that imports the library: `this.fl`, a parameter, or an
+  instance imported from another module of the app, because scan cannot tell it from another library's
+  `put`. The name is matched in the whole file, not by scope, so a local variable with the same name
+  as the library's instance counts as the library's.
 - **FR-U04 says how the project signs its downloads, but does not decide with it.** The note counts
   each `createSignedUrl` and each signed `GetObjectCommand` in JavaScript or TypeScript by whether
   it asks for an attachment, and names the first three of each kind. A `GetObjectCommand` counts

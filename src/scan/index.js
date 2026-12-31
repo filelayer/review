@@ -17,7 +17,7 @@ export function loadIgnores(dir, path) {
   const p = path ? resolve(path) : join(dir, IGNORE_FILE);
   if (!existsSync(p)) return [];
   let cfg;
-  try { cfg = JSON.parse(readFileSync(p, 'utf8')); } catch (e) { throw new UsageError(`${p}: not valid JSON (${jsonErrorPlace(e)})`); }
+  try { cfg = JSON.parse(readFileSync(p, 'utf8')); } catch (e) { throw new UsageError(e instanceof SyntaxError ? `${p}: not valid JSON (${jsonErrorPlace(e)})` : `${p}: cannot read it (${e.code ?? 'error'})`); }
   const list = Array.isArray(cfg.ignore) ? cfg.ignore : [];
   for (const [i, e] of list.entries()) {
     if (!ruleById(e.rule)) throw new UsageError(`${p}: ignore[${i}].rule "${e.rule}" is not a rule`);
