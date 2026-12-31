@@ -3,6 +3,6 @@
   "private": true,
   "description": "Runs @filelayer/review on a small upload route with three mistakes.",
   "scripts": {
-    "start": "npx --yes @filelayer/review@0.3.6 . --fail-on none"
+    "start": "npx --yes @filelayer/review@0.3.7 . --fail-on none"
   }
 }
