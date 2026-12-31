@@ -32,9 +32,12 @@ function coreNames(text) {
   const add = (n) => { n = n.trim(); if (IDENT.test(n)) names.add(n); };
   // import Default, { A, B as C } from '@filelayer/core'; import * as ns from '@filelayer/core'
   for (const m of text.matchAll(/\bimport\s+(?!type\s)([^;'"]*?)\s*from\s*['"]@filelayer\/core['"]/g)) {
-    const clause = m[1].replace(/\{[^}]*\}/, (b) => { for (const part of b.slice(1, -1).split(',')) add(part.replace(/^\s*type\s+/, '').split(/\s+as\s+/).pop()); return ''; });
-    const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause);
-    if (ns) names.add(ns[1]); else for (const d of clause.split(',')) add(d);
+    const clause = m[1];
+    // the default name is what comes before any { or *: `import D, { A }`, `import D, * as ns`
+    add(clause.split(/[{*]/)[0].replace(/,\s*$/, ''));
+    const braces = /\{([^}]*)\}/.exec(clause);
+    if (braces) for (const part of braces[1].split(',')) add(part.replace(/^\s*type\s+/, '').split(/\s+as\s+/).pop());
+    const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause); if (ns) names.add(ns[1]);
   }
   // const { A, B: C } = require('@filelayer/core'); const core = await import('@filelayer/core')
   for (const m of text.matchAll(/\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?(?:require|import)\(\s*['"]@filelayer\/core['"]\s*\)/g)) {
