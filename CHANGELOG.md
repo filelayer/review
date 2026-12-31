@@ -8,8 +8,8 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 One scan now reads at most 50 000 files and 256 MB of them. Every file read stays in memory until
 the rules have run, so a folder built to be huge, such as a pull request the GitHub Action reviews,
-could exhaust it. Past either limit scan stops and the report says which file it stopped at, as it
-already did for a file over 1 MB.
+could exhaust it. Past either limit scan stops, and the report names the first file it did not
+read, in the list of what was not checked.
 
 ## 0.3.7
 
