@@ -475,3 +475,21 @@ test('scan stops after the most entries one scan looks at, kept or skipped, and 
     assert.match(few.notChecked.find((n) => /test, fixture/.test(n.what)).what, /^25 test, fixture or seed code files, in a__tests__ and other folders$/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// 06 on PR 28: the folders of skipped tests are kept up to limits.testDirs; the count stays exact and
+// the report says how many more it kept beyond the 10 it shows.
+test('of skipped tests, the walk keeps the exact count and at most limits.testDirs folders', async () => {
+  const { walk } = await import('../src/scan/walk.js');
+  const dir = mkdtempSync(join(tmpdir(), 'scan-testdirs-'));
+  try {
+    for (let i = 0; i < 13; i++) { mkdirSync(join(dir, `m${String(i).padStart(2, '0')}`, '__tests__'), { recursive: true }); for (const n of ['a', 'b']) writeFileSync(join(dir, `m${String(i).padStart(2, '0')}`, '__tests__', `${n}.test.ts`), 'export {};\n'); }
+    const { stats } = walk(dir, () => {}, { limits: { files: 1e9, bytes: 1e9, entries: 1e9, testDirs: 12 } });
+    assert.equal(stats.tests.count, 26);
+    assert.equal(stats.tests.dirs.size, 12);
+    assert.equal(stats.tests.moreDirs, true);
+    const r = scan(dir, { limits: { files: 1e9, bytes: 1e9, entries: 1e9, testDirs: 12 } });
+    assert.match(r.notChecked.find((n) => /test, fixture/.test(n.what)).what, /^26 test, fixture or seed code files, in m00\/__tests__, .*m09\/__tests__ and more than 2 more folders$/);
+    const all = scan(dir);
+    assert.match(all.notChecked.find((n) => /test, fixture/.test(n.what)).what, / and 3 more folders$/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
