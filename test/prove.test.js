@@ -90,7 +90,7 @@ test('nothing of a link\'s secret is printed, in any format, on stdout or stderr
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
   const { LINK_SECRETS } = await import('./app.js');
-  const secrets = [...Object.values(LINK_SECRETS), 'Pw5Zk2Lr9Df3', 'Ty7Mh4', 'Bn8Cx6Vq1Ws4'];
+  const secrets = [...Object.values(LINK_SECRETS), 'Pw5Zk2Lr9Df3', 'Ty7Mh4', 'Bn8Cx6Vq1Ws4', 'Rk8Wd3Lm6Qs1Zp', 'Gt5Yh2Nb9Vc4', 'Fv7Jw2Ks5Lq8'];
   const pieces = secrets.flatMap((s) => Array.from({ length: s.length - 3 }, (_, i) => s.slice(i, i + 4)));
   for (const flag of [undefined, 'revokedStillWorks']) {
     const app = await startApp(flag ? { [flag]: true } : {});

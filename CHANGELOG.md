@@ -6,18 +6,21 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
-- prove no longer prints anything of a share link's secret. From 0.2.0 to 0.3.5, the check that a
-  revoked or expired link from the config stops working printed the link's path with only the first
-  four characters of each run of 12 or more letters, digits, - or _ kept: four characters of the
-  secret, and a secret shorter than 12 characters whole. A link is now named only by its place in the config
-  (links[0]). prove also shows a redirect by its origin only, where it showed the path without
-  the query, and a request's query by its keys only. Output kept from an earlier prove run with
-  links holds those characters.
+- prove no longer prints anything of a share link's secret, nor the path of a URL an app answers
+  with. From 0.2.0 to 0.3.5:
+  - the check that a revoked or expired link from the config stops working printed the link's
+    path with only the first four characters of each run of 12 or more letters, digits, - or _
+    kept: four characters of the secret, and a secret shorter than 12 characters whole;
+  - every redirect was printed with its path, without the query. For a download that redirects to
+    a signed URL whose path is itself the credential, such as Filelayer Managed's content URLs,
+    that printed the credential, which stays valid until it expires;
+  - a request's query was printed with its values.
+  A link is now named only by its place in the config (links[0]), a redirect by its origin only,
+  and a query by its keys only. Output kept from an earlier prove run holds those parts.
 - @filelayer/review, Filelayer's free reviewer of user-file security, counts a few more folders as
   test code: test-fixtures/ and other prefixed fixtures folders, integration-test/, unit-test/
   and the like, and an app/ folder inside a test folder (a page.ts in e2e/app/login/). Run on the twelve public repositories of the
   two earlier passes, this skips four more files, all test fixtures, and changes no finding.
-
 - In files.put of @filelayer/core, a content type taken from the client (FR-U04) is reported as a
   note instead of a finding. Filelayer's delivery never serves an active type, such as HTML, SVG,
   XML or script, inline, and any other type is served as the client declared it when it is a plain

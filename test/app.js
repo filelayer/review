@@ -45,10 +45,16 @@ export async function startApp(flags = {}) {
     }
     const f = files.get(seg[2]);
     const mine = f && (flags.readNoOwner || (flags.anonRead && !ws) || f.ws === ws);
+    // The download route of Filelayer's handler: a redirect to a signed URL whose path and query are
+    // both secret. prove must print only its origin.
+    if (req.method === 'GET' && seg[3] === 'content') {
+      if (!mine) return send(404);
+      return send(302, '', { location: `https://content.invalid/Rk8Wd3Lm6Qs1Zp?X-Amz-Expires=300&X-Amz-Signature=Gt5Yh2Nb9Vc4` });
+    }
     if (req.method === 'GET' && seg[3] === 'url') {
       if (!mine) return send(404);
       const life = flags.longSigned ? 604800 : 300;
-      return send(200, JSON.stringify({ url: `https://bucket.example/${seg[2]}?X-Amz-Expires=${life}&X-Amz-Signature=abc` }), { 'content-type': 'application/json' });
+      return send(200, JSON.stringify({ url: `https://bucket.example/${seg[2]}?X-Amz-Expires=${life}&X-Amz-Signature=Fv7Jw2Ks5Lq8` }), { 'content-type': 'application/json' });
     }
     if (req.method === 'GET') {
       // Like many apps, the page route answers 200 with an error body instead of 404.
@@ -79,6 +85,7 @@ export const config = (base, extra = {}) => ({
     { name: 'notes', read: '/api/files/f_a1', list: '/api/files', id: 'f_a1', workspace: 'ws_a' },
     { name: 'page', read: '/api/files/f_a2' },
     { name: 'signed link', read: '/api/files/f_a1/url' },
+    { name: 'download', read: '/api/files/f_a1/content' },
   ],
   links: [{ url: '/s/Xq3vR8nLp2Wz7KdT', state: 'revoked' }, { url: '/s/Jm4Ys9', state: 'expired' }],
   ...extra,
