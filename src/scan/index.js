@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { walk } from './walk.js';
 import { ownerEvents } from './ownership.js';
 import { lineAt } from './text.js';
+import { jsonErrorPlace } from '../json-error.js';
 import { sqlViews } from './sql.js';
 import { DETECTORS, runOn, setsDownloadParam, signedDownloads } from './detectors.js';
 import { newReport, addFinding } from '../report.js';
@@ -16,7 +17,7 @@ export function loadIgnores(dir, path) {
   const p = path ? resolve(path) : join(dir, IGNORE_FILE);
   if (!existsSync(p)) return [];
   let cfg;
-  try { cfg = JSON.parse(readFileSync(p, 'utf8')); } catch (e) { throw new UsageError(`${p}: not valid JSON (${e.message})`); }
+  try { cfg = JSON.parse(readFileSync(p, 'utf8')); } catch (e) { throw new UsageError(`${p}: not valid JSON (${jsonErrorPlace(e)})`); }
   const list = Array.isArray(cfg.ignore) ? cfg.ignore : [];
   for (const [i, e] of list.entries()) {
     if (!ruleById(e.rule)) throw new UsageError(`${p}: ignore[${i}].rule "${e.rule}" is not a rule`);

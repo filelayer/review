@@ -36,8 +36,8 @@ With the app running, `prove` checks it with two real sessions:
 
 It reads with A, then tries the same as B and with no session, naming A's workspace,
 listing, through revoked links and from a foreign origin. It sends only GET, HEAD and
-OPTIONS unless you allow writes, reaches only the app, and never prints a session or
-a file's content. Session variables must start with `REVIEW_SESSION_`, and the
+OPTIONS unless you allow writes, reaches only the app, and never prints a session,
+a file's content or anything of a share link's path. Session variables must start with `REVIEW_SESSION_`, and the
 app must run on this machine unless you name its origin yourself with `--allow-origin`
 or `REVIEW_PROVE_ORIGINS`: a config file never decides where your sessions go. The config format is in [docs/DESIGN.md](docs/DESIGN.md).
 

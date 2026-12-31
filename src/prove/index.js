@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { makeClient } from '../net/client.js';
 import { newReport, addFinding } from '../report.js';
 import { UsageError } from '../scan/index.js';
+import { jsonErrorPlace } from '../json-error.js';
 
 const WORKSPACE_HEADERS = ['x-workspace-id', 'x-workspace', 'x-org-id', 'x-organization-id', 'x-tenant-id', 'x-team-id', 'x-account-id'];
 const WORKSPACE_PARAMS = ['workspace', 'workspaceId', 'workspace_id', 'org', 'orgId', 'org_id', 'organization', 'tenant', 'tenantId', 'team', 'teamId'];
@@ -26,7 +27,7 @@ const LOOPBACK = (host) => host === 'localhost' || host.endsWith('.localhost') |
 
 export function loadConfig(path) {
   let cfg;
-  try { cfg = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw new UsageError(`${path}: cannot read it as JSON (${e.message})`); }
+  try { cfg = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw new UsageError(`${path}: cannot read it as JSON (${e instanceof SyntaxError ? jsonErrorPlace(e) : e.code ?? 'error'})`); }
   return cfg;
 }
 
@@ -86,18 +87,18 @@ export async function prove(cfg, options = {}) {
   const call = async (as, method, path, extra = {}) => {
     const url = new URL(path, v.base);
     let res;
-    try { res = await request(url, { method, headers: { ...who[as], ...extra } }); } catch (e) { return { status: 0, error: e.message, line: `${method} ${path}`, as }; }
+    try { res = await request(url, { method, headers: { ...who[as], ...extra } }); } catch (e) { return { status: 0, error: scrub(e.message, url, path), line: `${method} ${url.pathname}${queryKeys(url)}`, as }; }
     const buf = Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
     const h = (n) => res.headers?.get?.(n) ?? null;
-    return { status: res.status, line: `${method} ${url.pathname}${url.search}`, as, hash: createHash('sha256').update(buf).digest('hex'), size: buf.length, text: buf.toString('utf8'), type: h('content-type'), disposition: h('content-disposition'), nosniff: h('x-content-type-options'), location: h('location'), acao: h('access-control-allow-origin'), acac: h('access-control-allow-credentials') };
+    return { status: res.status, line: `${method} ${url.pathname}${queryKeys(url)}`, as, hash: createHash('sha256').update(buf).digest('hex'), size: buf.length, text: buf.toString('utf8'), type: h('content-type'), disposition: h('content-disposition'), nosniff: h('x-content-type-options'), location: h('location'), acao: h('access-control-allow-origin'), acac: h('access-control-allow-credentials') };
   };
-  const answer = (r) => r.status === 0 ? `no answer (${clean(r.error, 80)})` : `${r.status}${r.location ? ` -> ${clean(stripQuery(r.location), 120)}` : ''}${r.size !== undefined ? `, ${r.size} bytes` : ''}`;
+  const answer = (r) => r.status === 0 ? `no answer (${clean(r.error, 80)})` : `${r.status}${r.location ? ` -> ${clean(originOf(r.location), 120)} (the rest of the location is not shown)` : ''}${r.size !== undefined ? `, ${r.size} bytes` : ''}`;
   const record = (check, r, result, rule) => report.proofs.push({ check, request: r?.line ?? null, as: r?.as ?? null, answer: r ? answer(r) : null, result, rule: rule ?? null });
   const sameObject = (base, r) => (ok(r) && ok(base) && r.hash === base.hash && r.size > 0) || (redirect(r) && redirect(base) && stripQuery(r.location) === stripQuery(base.location));
   const found = (rule, r, base, evidence) => { addFinding(report, { rule, status: 'confirmed', observed: true, evidence: `${r.line} as ${r.as}: ${answer(r)}${evidence ? `; ${evidence}` : ''}` }); };
 
   for (const f of v.files) {
-    const label = f.name ?? f.read;
+    const label = f.name ?? shown(f.read);
     const base = await call('a', 'GET', f.read);
     if (!ok(base) && !redirect(base)) {
       record(`A reads ${label} (baseline)`, base, 'not run');
@@ -138,7 +139,7 @@ export async function prove(cfg, options = {}) {
       const la = await call('a', 'GET', f.list);
       if (!(ok(la) && la.text.includes(String(f.id)))) {
         record(`A's listing holds ${label} (baseline)`, la, 'not run');
-        report.notChecked.push({ what: `listing ${f.list}`, reason: `A's own listing did not show ${f.id}` });
+        report.notChecked.push({ what: `listing ${shown(f.list)}`, reason: `A's own listing did not show ${f.id}` });
       } else {
         record(`A's listing holds ${label} (baseline)`, la, 'ok');
         for (const [as, rule] of [['b', 'FR-P02'], ['nobody', 'FR-P03']]) {
@@ -187,16 +188,23 @@ export async function prove(cfg, options = {}) {
       const r = await call('b', w.method.toUpperCase(), w.path);
       const after = await call('a', 'GET', f.read);
       const changed = !(ok(after) || redirect(after)) || !sameObject(base, after);
-      record(`B ${w.method.toUpperCase()} ${w.path}, then A reads ${label}`, r, changed ? 'finding' : 'ok', changed ? 'FR-P07' : null);
+      record(`B ${w.method.toUpperCase()} ${shown(w.path)}, then A reads ${label}`, r, changed ? 'finding' : 'ok', changed ? 'FR-P07' : null);
       if (changed) addFinding(report, { rule: 'FR-P07', status: 'confirmed', observed: true, evidence: `${r.line} as b: ${answer(r)}; then ${after.line} as a: ${answer(after)}` });
     }
   }
 
-  for (const l of v.links) {
-    const r = await call('nobody', 'GET', l.url);
+  // A link's path is its secret, so nothing of it is printed: not the path, not a part of it (a
+  // prefix is part of the secret), not an error that may quote it. The link is named by its place in
+  // the config, and a redirect by its origin only. Until 0.3.6 the path was printed with the first
+  // four characters of every long segment, which showed four characters of the secret (06 on the
+  // two-session run over the Clerk kit, 31 Dec 2026).
+  for (const [i, l] of v.links.entries()) {
+    const raw = await call('nobody', 'GET', l.url);
+    const name = `links[${i}]`;
+    const r = { ...raw, line: `GET ${name} (its path is the link's secret, not shown)`, location: raw.location ? originOf(raw.location) : raw.location, error: raw.status === 0 ? 'the request failed; the error is not shown, as it may quote the path' : raw.error };
     const served = ok(r) || redirect(r);
-    record(`${l.state} link ${maskLink(l.url)} stops`, { ...r, line: `GET ${maskLink(l.url)}` }, served ? 'finding' : 'ok', served ? 'FR-P05' : null);
-    if (served) addFinding(report, { rule: 'FR-P05', status: 'confirmed', observed: true, evidence: `GET ${maskLink(l.url)} (${l.state}) as nobody: ${answer(r)}` });
+    record(`${l.state} link ${name} stops`, r, served ? 'finding' : 'ok', served ? 'FR-P05' : null);
+    if (served) addFinding(report, { rule: 'FR-P05', status: 'confirmed', observed: true, evidence: `GET ${name} (${l.state}) as nobody: ${answer(r)}` });
   }
 
   const ran = report.proofs.filter((p) => p.result !== 'not run').length;
@@ -212,7 +220,16 @@ const stripQuery = (u) => String(u).split('?')[0];
 // Text that came from the app under test is cut and stripped of anything but printable ASCII, so
 // what reaches the agent's report is a status, a size, a hash and short header values.
 const clean = (t, n) => String(t ?? '').replace(/[^\x20-\x7E]/g, '?').slice(0, n);
-const maskLink = (p) => p.replace(/[A-Za-z0-9_-]{12,}/g, (m) => `${m.slice(0, 4)}...`);
+// A request's query is shown by its keys only: a value may be a token.
+// A path from the config is shown the same way, wherever it is printed.
+const shown = (p) => { try { const u = new URL(p, 'http://x'); return `${u.pathname}${queryKeys(u)}`; } catch { return '(a path that is not a URL, not shown)'; } };
+// An error may quote the URL it failed on: every URL in it is cut to its origin, and the request's
+// own path and query, as URL wrote them or as written in the config, are taken out, and its path
+// alone last, so that it never cuts a longer match in two.
+const scrub = (m, url, path) => String(m ?? '').split(url.href).join(url.origin).split(`${url.pathname}${url.search}`).join(shown(path)).split(path).join(shown(path)).split(url.pathname).join(shown(path).split('?')[0]).replace(/\b(https?:\/\/[^\s/'"?#]+)[^\s'"]*/g, '$1');
+const queryKeys = (url) => { const k = [...new Set(url.searchParams.keys())]; return k.length ? `?${k.map((x) => `${clean(x, 30)}=...`).join('&')}` : ''; };
+// A redirect is shown by its origin only: its path may be a signed or secret URL's.
+const originOf = (u) => { try { return new URL(u).origin; } catch { return '(a location that is not a full URL, not shown)'; } };
 
 function lifetime(u) {
   let url; try { url = new URL(u); } catch { return null; }

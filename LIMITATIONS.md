@@ -241,6 +241,13 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
 
 ## Forms
 
+- **`prove` prints nothing of a link's path, but scan prints code as it is written.** prove names
+  a link by its place in the config, shows a redirect by its origin and a query by its keys (from
+  0.2.0 to 0.3.5 it printed four characters of each link's secret). scan's evidence is the code
+  line itself, up to 140 characters: if a key, a token or a signed URL is written in that line of
+  the code, it is in the report, in every format and in a GitHub Action's log. scan never opens a
+  file whose name marks it as secret (.env*, keys, credentials and the like), but it does not look
+  for secrets inside the files it reads.
 - **`prove` findings do not appear in SARIF.** SARIF needs a file and line, and a runtime finding
   has none. They appear in text, JSON and Markdown.
 - **The GitHub Action uploads the SARIF report to your repository's code scanning by default.** That
