@@ -18,7 +18,7 @@ inputs:
     description: Write the findings, with file, line and evidence, to the job summary, which anyone who can see the repository's workflow runs can read. Set to false to leave them out of it.
     default: 'true'
   pr-comment:
-    description: On a pull request, keep one comment listing the findings in the files it changes, edited on every push, and annotate their lines. Needs permissions pull-requests write and works only with the workflow's own token, whose comments are those of github-actions[bot]; without the permission, or on a pull request from a fork, the lines are annotated and nothing fails.
+    description: On a pull request, keep one comment listing the findings in the files it changes, edited on every push, and annotate their lines. It uses the workflow's own token and recognises its comment by its author, github-actions[bot]; the README's example gives the job pull-requests write. When GitHub refuses the comment, the step says why in the log and does not fail the job. A pull request from a fork has not been measured yet.
     default: 'false'
   category:
     description: Category code scanning keeps the report under. By default filelayer-review, followed by path when it is not the whole repository, so two folders do not replace each other's report.
