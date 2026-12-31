@@ -11,8 +11,8 @@ folders, skipped ones included. Every file read stays in memory until the rules 
 built to be huge, such as a pull request the GitHub Action reviews, could make scan read without end.
 Past any limit scan stops reading, and the report names the first file or folder it did not look at,
 in the list of what was not checked. The numbers are a choice, not a measurement. Folders are now read
-one name at a time, and of the files skipped as tests or generated code only the paths the report
-shows are kept.
+one name at a time. Of the files skipped as generated code only the 20 paths the report shows are
+kept, and of those skipped as tests the count and at most 1000 of their folders.
 
 ## 0.3.7
 

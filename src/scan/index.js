@@ -117,7 +117,7 @@ export function scan(dir, options = {}) {
   }
   if (stats.tests.count) {
     const n = stats.tests.count; const dirs = [...stats.tests.dirs]; const shown = dirs.slice(0, 10);
-    report.notChecked.push({ what: `${n} test, fixture or seed code files, in ${shown.join(', ')}${stats.tests.moreDirs ? ` and more than ${dirs.length - shown.length} more folders` : dirs.length > shown.length ? ` and ${dirs.length - shown.length} more folders` : ''}`, reason: 'not code the app runs for its users; skipped (--include-tests reads them)' });
+    report.notChecked.push({ what: `${n} test, fixture or seed code files, in ${shown.join(', ')}${stats.tests.moreDirs ? (dirs.length > shown.length ? ` and more than ${dirs.length - shown.length} more folders` : ' and other folders') : dirs.length > shown.length ? ` and ${dirs.length - shown.length} more folders` : ''}`, reason: 'not code the app runs for its users; skipped (--include-tests reads them)' });
   }
   if (stats.secretSkipped) report.notChecked.push({ what: `${stats.secretSkipped} secret or credential files`, reason: 'never opened' });
   report.notChecked.push({ what: 'who can read or write whose files in route code (FR-A01, FR-A02, FR-A03), link expiry and revocation (FR-L01, FR-L02)', reason: 'needs reading the code as a reviewer: run the file-review skill in your coding agent' });

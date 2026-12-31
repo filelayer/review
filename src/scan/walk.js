@@ -13,9 +13,10 @@ const MAX = 1024 * 1024;
 // end. entries counts every name the walk looks at, files and folders, kept or skipped, so a tree
 // of a million empty test files stops too (06 on PR 28). Past any limit the walk stops reading, and
 // the report names the first entry it did not look at. The numbers are a choice, not a measurement.
-export const LIMITS = { files: 50_000, bytes: 256 * 1024 * 1024, entries: 200_000 };
-// The skipped files the report names: at most this many paths are kept, the rest only counted.
-const KEEP_GENERATED = 20; const KEEP_TEST_DIRS = 1000;
+export const LIMITS = { files: 50_000, bytes: 256 * 1024 * 1024, entries: 200_000, testDirs: 1000 };
+// The skipped files the report names: of generated code the 20 paths it shows are kept, of tests the
+// count and at most testDirs folders (the report shows 10 and says how many more), the rest counted.
+const KEEP_GENERATED = 20;
 // Code nobody in the project wrote: a generated file says so near its top, and a bundled or minified
 // one has very long lines. Both are skipped and counted, never read: a pattern in a 100 000-character
 // line of a dependency's runtime is not a finding about the app (cold measurement of 0.1.0, 18 Dec:
@@ -73,7 +74,7 @@ export function walk(root, tick = () => {}, { includeTests = false, limits = LIM
   const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: { count: 0, shown: [] }, notAnalysed: {}, tests: { count: 0, dirs: new Set(), moreDirs: false }, stopped: null };
   let bytes = 0; let entries = 0;
   const generated = (rel) => { stats.notWrittenHere.count++; if (stats.notWrittenHere.shown.length < KEEP_GENERATED) stats.notWrittenHere.shown.push(rel); };
-  const aTest = (rel) => { stats.tests.count++; const d = rel.split('/').slice(0, -1).join('/') || '.'; if (stats.tests.dirs.has(d)) return; if (stats.tests.dirs.size < KEEP_TEST_DIRS) stats.tests.dirs.add(d); else stats.tests.moreDirs = true; };
+  const aTest = (rel) => { stats.tests.count++; const d = rel.split('/').slice(0, -1).join('/') || '.'; if (stats.tests.dirs.has(d)) return; if (stats.tests.dirs.size < (limits.testDirs ?? LIMITS.testDirs)) stats.tests.dirs.add(d); else stats.tests.moreDirs = true; };
   const stop = (at, limit) => { stats.stopped = { at, files: files.length, bytes, limit }; };
   const visit = (dir) => {
     // A folder is read one name at a time, and no further than the entries left: a folder with

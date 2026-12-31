@@ -470,5 +470,8 @@ test('scan stops after the most entries one scan looks at, kept or skipped, and 
       assert.match(st.reason, /\(20 files and folders\)/);
       assert.match(r.notChecked.find((n) => /test, fixture/.test(n.what)).what, /^10 test, fixture or seed code files, in a__tests__$/);
     }
+    // At most testDirs folders of tests are kept; past them the report says "more than".
+    const few = scan(dir, { limits: { files: 1e9, bytes: 1e9, entries: 1e9, testDirs: 1 } });
+    assert.match(few.notChecked.find((n) => /test, fixture/.test(n.what)).what, /^25 test, fixture or seed code files, in a__tests__ and other folders$/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
