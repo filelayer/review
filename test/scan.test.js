@@ -392,14 +392,17 @@ test('FR-U04 is a note only when the receiver of files.put is a name from @filel
     writeFileSync(join(dir, 'typed.ts'), `import { Filelayer as FL, type Options } from '@filelayer/core';\nconst files: FL = new FL(pool, storage);\n${fn('files')}`);
     writeFileSync(join(dir, 'ns.ts'), `import * as core from '@filelayer/core';\nconst fl = core.Filelayer.quickstart();\n${fn('fl')}`);
     writeFileSync(join(dir, 'req.js'), `const { Filelayer } = require('@filelayer/core');\nconst fl = new Filelayer(pool, storage);\n${fn('fl')}`);
+    writeFileSync(join(dir, 'mixed.ts'), `import Core, * as ns from '@filelayer/core';\nconst fl = new Core(pool, storage);\n${fn('fl')}`);
     // the file imports the library, but this put is not on a name from it: findings
+    // a name imported only as a type is not a value from the library
+    writeFileSync(join(dir, 'typeonly.ts'), `import type { Filelayer } from '@filelayer/core';\nconst fl = new Filelayer(pool, storage);\n${fn('fl')}`);
     writeFileSync(join(dir, 'other.ts'), `import { Filelayer } from '@filelayer/core';\nimport { store } from './store';\nconst fl = new Filelayer(pool, storage);\n${fn('store')}`);
     // a module-level fl from the library does not make this.fl one
     writeFileSync(join(dir, 'this.ts'), `import { Filelayer } from '@filelayer/core';\nconst fl = new Filelayer(pool, storage);\nexport class Up {\n  async up(req, body) {\n  ${put('this.fl')}  }\n}\n`);
     writeFileSync(join(dir, 'param.ts'), `import type { Filelayer } from '@filelayer/core';\nexport async function up(fl, req, body) {\n${put('fl')}}\n`);
     const r = await scan(dir, {});
-    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-U04').map((f) => f.file).sort(), ['other.ts', 'param.ts', 'this.ts']);
-    assert.deepEqual(r.notes.filter((n) => n.startsWith('FR-U04')).map((n) => n.split(':')[0].replace('FR-U04 at ', '')).sort(), ['ns.ts', 'quick.ts', 'req.js', 'typed.ts']);
+    assert.deepEqual(r.findings.filter((f) => f.rule === 'FR-U04').map((f) => f.file).sort(), ['other.ts', 'param.ts', 'this.ts', 'typeonly.ts']);
+    assert.deepEqual(r.notes.filter((n) => n.startsWith('FR-U04')).map((n) => n.split(':')[0].replace('FR-U04 at ', '')).sort(), ['mixed.ts', 'ns.ts', 'quick.ts', 'req.js', 'typed.ts']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
