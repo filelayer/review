@@ -15,7 +15,7 @@ export async function startApp(flags = {}) {
     ['f_a2', { ws: 'ws_a', type: 'text/html', body: '<p>alice page</p>' }],
     ['f_b1', { ws: 'ws_b', type: 'text/plain', body: 'bob notes' }],
   ]);
-    const links = new Map([[LINK_SECRETS.long, { file: 'f_a1', revoked: true }], [LINK_SECRETS.short, { file: 'f_a1', revoked: true }], ['Hb6Nc1Vt5Gr0Ue8Qa', { file: 'f_a1', revoked: false }]]);
+  const links = new Map([[LINK_SECRETS.long, { file: 'f_a1', revoked: true }], [LINK_SECRETS.short, { file: 'f_a1', revoked: true }], ['Hb6Nc1Vt5Gr0Ue8Qa', { file: 'f_a1', revoked: false }]]);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const sid = /sid=(\w+)/.exec(req.headers.cookie ?? '')?.[1];

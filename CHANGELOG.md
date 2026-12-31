@@ -16,7 +16,9 @@ content types served inline. Made by Filelayer, Apache-2.0.
     that printed the credential, which stays valid until it expires;
   - a request's query was printed with its values.
   A link is now named only by its place in the config (links[0]), a redirect by its origin only,
-  and a query by its keys only. Output kept from an earlier prove run holds those parts.
+  and a query by its keys only, in every request line and check name, also when the request
+  fails. An error is shown with every URL in it cut to its origin. Output kept from an earlier
+  prove run holds those parts.
 - @filelayer/review, Filelayer's free reviewer of user-file security, counts a few more folders as
   test code: test-fixtures/ and other prefixed fixtures folders, integration-test/, unit-test/
   and the like, and an app/ folder inside a test folder (a page.ts in e2e/app/login/). Run on the twelve public repositories of the

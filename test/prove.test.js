@@ -109,3 +109,29 @@ test('nothing of a link\'s secret is printed, in any format, on stdout or stderr
     } finally { rmSync(dir, { recursive: true, force: true }); await app.close(); }
   }
 });
+
+test('a query value, a link secret and a path in an error are not printed, also when a request fails', async () => {
+  const { renderText } = await import('../src/report.js');
+  const secrets = ['Xq3vR8nLp2Wz7KdT', 'QzQz7Kv2Tn9Wb', 'Wr7Wq2Zx4Hm', 'Ln3Pq8Vd2Rc6'];
+  const pieces = secrets.flatMap((s) => Array.from({ length: s.length - 3 }, (_, i) => s.slice(i, i + 4)));
+  // The app answers A's read of the first file; every other request fails with an error that quotes
+  // the whole URL, as a fetch implementation may.
+  const fetchImpl = async (u, init) => {
+    const url = new URL(String(u));
+    if ((init?.method ?? 'GET') === 'GET' && url.pathname === '/api/files/f1' && /sid=alice/.test(init?.headers?.cookie ?? '')) return new Response('alice', { status: 200, headers: { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' } });
+    throw new Error(`request to ${url.href} failed`);
+  };
+  const cfg = config('http://127.0.0.1:9', {
+    allowWrites: true,
+    files: [
+      { read: '/api/files/f1?token=QzQz7Kv2Tn9Wb', writes: [{ method: 'DELETE', path: '/api/files/f1?token=Wr7Wq2Zx4Hm' }] },
+      { read: '/api/files/f2?sig=Ln3Pq8Vd2Rc6' },
+    ],
+    links: [{ url: '/s/Xq3vR8nLp2Wz7KdT', state: 'revoked' }],
+  });
+  const r = await prove(cfg, { env: ENV, fetchImpl });
+  const out = JSON.stringify(r) + renderText(r);
+  for (const piece of pieces) assert.ok(!out.includes(piece), `the output holds ${piece}`);
+  assert.ok(out.includes('/api/files/f1?token=...'), 'the query is shown by its keys');
+  assert.ok(r.proofs.some((p) => /^B DELETE \/api\/files\/f1\?token=\.\.\., then A reads/.test(p.check)), JSON.stringify(r.proofs.map((p) => p.check)));
+});

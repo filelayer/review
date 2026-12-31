@@ -86,7 +86,7 @@ export async function prove(cfg, options = {}) {
   const call = async (as, method, path, extra = {}) => {
     const url = new URL(path, v.base);
     let res;
-    try { res = await request(url, { method, headers: { ...who[as], ...extra } }); } catch (e) { return { status: 0, error: e.message, line: `${method} ${path}`, as }; }
+    try { res = await request(url, { method, headers: { ...who[as], ...extra } }); } catch (e) { return { status: 0, error: scrub(e.message, url, path), line: `${method} ${url.pathname}${queryKeys(url)}`, as }; }
     const buf = Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
     const h = (n) => res.headers?.get?.(n) ?? null;
     return { status: res.status, line: `${method} ${url.pathname}${queryKeys(url)}`, as, hash: createHash('sha256').update(buf).digest('hex'), size: buf.length, text: buf.toString('utf8'), type: h('content-type'), disposition: h('content-disposition'), nosniff: h('x-content-type-options'), location: h('location'), acao: h('access-control-allow-origin'), acac: h('access-control-allow-credentials') };
@@ -97,7 +97,7 @@ export async function prove(cfg, options = {}) {
   const found = (rule, r, base, evidence) => { addFinding(report, { rule, status: 'confirmed', observed: true, evidence: `${r.line} as ${r.as}: ${answer(r)}${evidence ? `; ${evidence}` : ''}` }); };
 
   for (const f of v.files) {
-    const label = f.name ?? f.read;
+    const label = f.name ?? shown(f.read);
     const base = await call('a', 'GET', f.read);
     if (!ok(base) && !redirect(base)) {
       record(`A reads ${label} (baseline)`, base, 'not run');
@@ -187,7 +187,7 @@ export async function prove(cfg, options = {}) {
       const r = await call('b', w.method.toUpperCase(), w.path);
       const after = await call('a', 'GET', f.read);
       const changed = !(ok(after) || redirect(after)) || !sameObject(base, after);
-      record(`B ${w.method.toUpperCase()} ${w.path}, then A reads ${label}`, r, changed ? 'finding' : 'ok', changed ? 'FR-P07' : null);
+      record(`B ${w.method.toUpperCase()} ${shown(w.path)}, then A reads ${label}`, r, changed ? 'finding' : 'ok', changed ? 'FR-P07' : null);
       if (changed) addFinding(report, { rule: 'FR-P07', status: 'confirmed', observed: true, evidence: `${r.line} as b: ${answer(r)}; then ${after.line} as a: ${answer(after)}` });
     }
   }
@@ -220,6 +220,11 @@ const stripQuery = (u) => String(u).split('?')[0];
 // what reaches the agent's report is a status, a size, a hash and short header values.
 const clean = (t, n) => String(t ?? '').replace(/[^\x20-\x7E]/g, '?').slice(0, n);
 // A request's query is shown by its keys only: a value may be a token.
+// A path from the config is shown the same way, wherever it is printed.
+const shown = (p) => { try { const u = new URL(p, 'http://x'); return `${u.pathname}${queryKeys(u)}`; } catch { return '(a path that is not a URL, not shown)'; } };
+// An error may quote the URL it failed on: every URL in it is cut to its origin, and the request's
+// own path and query are taken out.
+const scrub = (m, url, path) => String(m ?? '').split(url.href).join(url.origin).split(path).join(shown(path)).replace(/\b(https?:\/\/[^\s/'"?#]+)[^\s'"]*/g, '$1');
 const queryKeys = (url) => { const k = [...new Set(url.searchParams.keys())]; return k.length ? `?${k.map((x) => `${clean(x, 30)}=...`).join('&')}` : ''; };
 // A redirect is shown by its origin only: its path may be a signed or secret URL's.
 const originOf = (u) => { try { return new URL(u).origin; } catch { return '(a location that is not a full URL, not shown)'; } };
