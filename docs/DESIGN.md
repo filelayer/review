@@ -100,8 +100,9 @@ For each file, in order:
 8. With `allowWrites: true` and `writes`: B sends each write, then A reads again; a missing or
    changed file is FR-P07. Use files created for the test.
 
-Each link with `state` revoked or expired must not serve, to anyone (FR-P05). Long tokens are
-masked in the output.
+Each link with `state` revoked or expired must not serve, to anyone (FR-P05). A link is named
+only by its place in the config (`links[0]`): nothing of its path is printed, since the path is
+its secret. Any redirect is shown by its origin only, and a request's query by its keys only.
 
 By default the run sends only GET, HEAD and OPTIONS. The network client reaches only `baseUrl`'s
 origin and never follows a redirect elsewhere; paths must start with `/`. Response bodies are

@@ -6,6 +6,13 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
+- prove no longer prints anything of a share link's secret. From 0.2.0 to 0.3.5, the check that a
+  revoked or expired link from the config stops working printed the link's path with only the first
+  four characters of each run of 12 or more letters, digits, - or _ kept: four characters of the
+  secret, and a secret shorter than 12 characters whole. A link is now named only by its place in the config
+  (links[0]). prove also shows a redirect by its origin only, where it showed the path without
+  the query, and a request's query by its keys only. Output kept from an earlier prove run with
+  links holds those characters.
 - @filelayer/review, Filelayer's free reviewer of user-file security, counts a few more folders as
   test code: test-fixtures/ and other prefixed fixtures folders, integration-test/, unit-test/
   and the like, and an app/ folder inside a test folder (a page.ts in e2e/app/login/). Run on the twelve public repositories of the

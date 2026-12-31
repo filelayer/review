@@ -4,6 +4,10 @@ import http from 'node:http';
 
 export const FLAGS = ['readNoOwner', 'listAll', 'anonRead', 'workspaceHeader', 'workspaceQuery', 'revokedStillWorks', 'inlineHtml', 'noNosniff', 'corsReflect', 'longSigned', 'deleteNoOwner'];
 
+// The link secrets look random and hold no English word, so a test can look for any four of their
+// characters in prove's output. One is long, one is shorter than 12 characters.
+export const LINK_SECRETS = { long: 'Xq3vR8nLp2Wz7KdT', short: 'Jm4Ys9' };
+
 export async function startApp(flags = {}) {
   const users = { alice: 'ws_a', bob: 'ws_b' };
   const files = new Map([
@@ -11,7 +15,7 @@ export async function startApp(flags = {}) {
     ['f_a2', { ws: 'ws_a', type: 'text/html', body: '<p>alice page</p>' }],
     ['f_b1', { ws: 'ws_b', type: 'text/plain', body: 'bob notes' }],
   ]);
-  const links = new Map([['tok_revoked_aaaaaaaaaaaa', { file: 'f_a1', revoked: true }], ['tok_live_bbbbbbbbbbbbbbbb', { file: 'f_a1', revoked: false }]]);
+    const links = new Map([[LINK_SECRETS.long, { file: 'f_a1', revoked: true }], [LINK_SECRETS.short, { file: 'f_a1', revoked: true }], ['Hb6Nc1Vt5Gr0Ue8Qa', { file: 'f_a1', revoked: false }]]);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const sid = /sid=(\w+)/.exec(req.headers.cookie ?? '')?.[1];
@@ -28,6 +32,9 @@ export async function startApp(flags = {}) {
     if (seg[0] === 's' && seg[1]) {
       const l = links.get(seg[1]);
       if (!l || (l.revoked && !flags.revokedStillWorks)) return send(404);
+      // A link that still works redirects to storage, as Filelayer's handler does; the target's path
+      // must not be printed either.
+      if (l.revoked) return send(302, '', { location: 'https://storage.invalid/Pw5Zk2Lr9Df3/Ty7Mh4?X-Amz-Signature=Bn8Cx6Vq1Ws4' });
       return send(200, files.get(l.file).body, { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' });
     }
     if (seg[0] !== 'api' || seg[1] !== 'files') return send(404);
@@ -73,6 +80,6 @@ export const config = (base, extra = {}) => ({
     { name: 'page', read: '/api/files/f_a2' },
     { name: 'signed link', read: '/api/files/f_a1/url' },
   ],
-  links: [{ url: '/s/tok_revoked_aaaaaaaaaaaa', state: 'revoked' }],
+  links: [{ url: '/s/Xq3vR8nLp2Wz7KdT', state: 'revoked' }, { url: '/s/Jm4Ys9', state: 'expired' }],
   ...extra,
 });

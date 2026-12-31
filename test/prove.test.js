@@ -81,3 +81,31 @@ test('only the app is reached: a link or file path on another host is refused be
   await prove(config('http://127.0.0.1:9'), { env: ENV, fetchImpl });
   assert.ok(seen.length > 0 && seen.every((u) => u.startsWith('http://127.0.0.1:9/')), seen.join(' '));
 });
+
+test('nothing of a link\'s secret is printed, in any format, on stdout or stderr, nor of a redirect it answers', async () => {
+  const { execFile } = await import('node:child_process');
+  // Asynchronous: the test app answers from this same process.
+  const run = (args, env) => new Promise((resolve) => { execFile(process.execPath, args, { env, encoding: 'utf8' }, (_e, stdout, stderr) => resolve({ stdout, stderr })); });
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { LINK_SECRETS } = await import('./app.js');
+  const secrets = [...Object.values(LINK_SECRETS), 'Pw5Zk2Lr9Df3', 'Ty7Mh4', 'Bn8Cx6Vq1Ws4'];
+  const pieces = secrets.flatMap((s) => Array.from({ length: s.length - 3 }, (_, i) => s.slice(i, i + 4)));
+  for (const flag of [undefined, 'revokedStillWorks']) {
+    const app = await startApp(flag ? { [flag]: true } : {});
+    const dir = mkdtempSync(join(tmpdir(), 'prove-links-'));
+    try {
+      writeFileSync(join(dir, 'review.prove.json'), JSON.stringify(config(app.base)));
+      for (const format of ['text', 'json', 'sarif', 'markdown']) {
+        const r = await run([new URL('../src/cli.js', import.meta.url).pathname, 'prove', join(dir, 'review.prove.json'), '--format', format, '--fail-on', 'none'], { ...process.env, ...ENV });
+        const out = `${r.stdout}\n${r.stderr}`;
+        for (const piece of pieces) assert.ok(!out.includes(piece), `${flag ?? 'safe'}, ${format}: the output holds ${piece}`);
+        // SARIF carries the rules and their places, not the proof lines, so it is only searched.
+        if (format !== 'sarif') assert.ok(/links\[0\]/.test(out) && /links\[1\]/.test(out), `${format}: the links are named by their place in the config\n${out.slice(0, 400)}`);
+      }
+      const r = await prove(config(app.base), { env: ENV });
+      assert.deepEqual(r.proofs.filter((p) => / link links\[\d\] stops$/.test(p.check)).map((p) => `${p.check} ${p.result}`), flag ? ['revoked link links[0] stops finding', 'expired link links[1] stops finding'] : ['revoked link links[0] stops ok', 'expired link links[1] stops ok']);
+    } finally { rmSync(dir, { recursive: true, force: true }); await app.close(); }
+  }
+});
