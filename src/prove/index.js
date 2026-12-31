@@ -138,7 +138,7 @@ export async function prove(cfg, options = {}) {
       const la = await call('a', 'GET', f.list);
       if (!(ok(la) && la.text.includes(String(f.id)))) {
         record(`A's listing holds ${label} (baseline)`, la, 'not run');
-        report.notChecked.push({ what: `listing ${f.list}`, reason: `A's own listing did not show ${f.id}` });
+        report.notChecked.push({ what: `listing ${shown(f.list)}`, reason: `A's own listing did not show ${f.id}` });
       } else {
         record(`A's listing holds ${label} (baseline)`, la, 'ok');
         for (const [as, rule] of [['b', 'FR-P02'], ['nobody', 'FR-P03']]) {
@@ -223,8 +223,9 @@ const clean = (t, n) => String(t ?? '').replace(/[^\x20-\x7E]/g, '?').slice(0, n
 // A path from the config is shown the same way, wherever it is printed.
 const shown = (p) => { try { const u = new URL(p, 'http://x'); return `${u.pathname}${queryKeys(u)}`; } catch { return '(a path that is not a URL, not shown)'; } };
 // An error may quote the URL it failed on: every URL in it is cut to its origin, and the request's
-// own path and query, as written in the config or as URL wrote them, are taken out.
-const scrub = (m, url, path) => String(m ?? '').split(url.href).join(url.origin).split(path).join(shown(path)).split(`${url.pathname}${url.search}`).join(shown(path)).replace(/\b(https?:\/\/[^\s/'"?#]+)[^\s'"]*/g, '$1');
+// own path and query, as URL wrote them or as written in the config, are taken out, and its path
+// alone last, so that it never cuts a longer match in two.
+const scrub = (m, url, path) => String(m ?? '').split(url.href).join(url.origin).split(`${url.pathname}${url.search}`).join(shown(path)).split(path).join(shown(path)).split(url.pathname).join(shown(path).split('?')[0]).replace(/\b(https?:\/\/[^\s/'"?#]+)[^\s'"]*/g, '$1');
 const queryKeys = (url) => { const k = [...new Set(url.searchParams.keys())]; return k.length ? `?${k.map((x) => `${clean(x, 30)}=...`).join('&')}` : ''; };
 // A redirect is shown by its origin only: its path may be a signed or secret URL's.
 const originOf = (u) => { try { return new URL(u).origin; } catch { return '(a location that is not a full URL, not shown)'; } };
