@@ -107,14 +107,16 @@ test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, 
   const sources = [['action.yml', action], ...files.map((f) => [f, read(f)])];
   let named = 0;
   for (const [f, t] of sources) {
-    for (const st of steps(t).filter((x) => /^\s*- [A-Za-z][\w-]*:/.test(x))) {
+    for (const [i, st] of steps(t).filter((x) => /^\s*- [A-Za-z][\w-]*:/.test(x)).entries()) {
       const c = code(st); const name = stepName(st);
+      // 06's NIT on a3f5b818: a step with no name is reported by its place, not as "step null".
+      const at = name === null ? `${i + 1} (no name)` : JSON.stringify(name);
       const exits = [...c.matchAll(/\bexit 0\b/g)].length;
       // 06's NIT on PR 27: a bare exit leaves with the last command's status, which can be 0, so it
       // would be an uncounted exit 0. None is allowed in any step. (awk's "{ ...; exit }" is not shell:
       // it is followed by "}", not by ";" or the end of the line.)
       const bare = [...c.matchAll(/(?<![.\w$-])exit(?=[ \t]*(?:;|$))/gm)].length;
-      assert.equal(bare, 0, `${f}: step ${JSON.stringify(name)} has ${bare} exit without a status`);
+      assert.equal(bare, 0, `${f}: step ${at} has ${bare} exit without a status`);
       if (f === 'action.yml' && name === 'Pull request comment') {
         named++;
         assert.ok(exits >= 1);
@@ -124,8 +126,8 @@ test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, 
       }
       // A step that holds another list item could hide an exit 0 from the count: there is none
       // today, and one fails here rather than being skipped.
-      assert.ok(!st.split('\n').slice(1).some((l) => /^\s*- [A-Za-z][\w-]*:/.test(l)), `${f}: step ${JSON.stringify(name)} holds another list item`);
-      assert.equal(exits, EXIT0[f]?.[name] ?? 0, `${f}: step ${JSON.stringify(name)} has ${exits} exit 0`);
+      assert.ok(!st.split('\n').slice(1).some((l) => /^\s*- [A-Za-z][\w-]*:/.test(l)), `${f}: step ${at} holds another list item`);
+      assert.equal(exits, EXIT0[f]?.[name] ?? 0, `${f}: step ${at} has ${exits} exit 0`);
     }
   }
   assert.equal(named, 1, 'action.yml has one step named Pull request comment');
