@@ -110,6 +110,11 @@ test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, 
     for (const st of steps(t).filter((x) => /^\s*- [A-Za-z][\w-]*:/.test(x))) {
       const c = code(st); const name = stepName(st);
       const exits = [...c.matchAll(/\bexit 0\b/g)].length;
+      // 06's NIT on PR 27: a bare exit leaves with the last command's status, which can be 0, so it
+      // would be an uncounted exit 0. None is allowed in any step. (awk's "{ ...; exit }" is not shell:
+      // it is followed by "}", not by ";" or the end of the line.)
+      const bare = [...c.matchAll(/(?<![.\w$-])exit(?=[ \t]*(?:;|$))/gm)].length;
+      assert.equal(bare, 0, `${f}: step ${JSON.stringify(name)} has ${bare} exit without a status`);
       if (f === 'action.yml' && name === 'Pull request comment') {
         named++;
         assert.ok(exits >= 1);
