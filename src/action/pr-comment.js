@@ -15,11 +15,11 @@ const [reportPath, changedPath, commentsPath, head, scanned, bodyOut, annotation
 if (!annotationsOut) { console.error('usage: pr-comment.js <report.json> <changed.txt> <comments.json> <head sha> <scanned path> <body out> <annotations out>'); process.exit(2); }
 const report = JSON.parse(readFileSync(reportPath, 'utf8'));
 const changed = readFileSync(changedPath, 'utf8').split('\n');
-// gh api --paginate --jq '.[]' prints one comment per line; a JSON array is read too.
-const text = readFileSync(commentsPath, 'utf8');
-let comments;
-try { comments = JSON.parse(text); } catch { comments = text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)); }
-if (text.trim() === '') comments = [];
+// gh api --paginate --jq '.[]' prints one comment per line; a JSON array is read too. Only text that
+// starts with [ is an array: one comment is one line, and read whole it would be one object, not a
+// list (PR 29's action-e2e: the cleanup was skipped and the next push could not edit the comment).
+const text = readFileSync(commentsPath, 'utf8').trim();
+const comments = text === '' ? [] : text.startsWith('[') ? JSON.parse(text) : text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
 if (!Array.isArray(comments)) { console.error('pr-comment.js: comments.json is not a list of comments'); process.exit(2); }
 const findings = inChangedFiles(report.findings ?? [], changed, scanned);
 const body = commentBody(findings, { head, scanned });

@@ -121,6 +121,30 @@ test('src/action/pr-comment.js: reads the files, writes the body, prints the pla
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+// Seen in PR 29's action-e2e (run 53282506970): with exactly one comment, gh api --paginate --jq '.[]'
+// prints one line, which JSON.parse reads as one object rather than a list. The script stopped with
+// "comments.json is not a list of comments", so the cleanup after writing was skipped and the next
+// push could not plan, so the comment was never edited. Every count of comments is read as a list.
+test('src/action/pr-comment.js: one comment, zero comments, or a JSON array are all a list of comments', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pr-comment-'));
+  const run = (comments) => {
+    writeFileSync(join(dir, 'm.json'), comments);
+    const r = spawnSync(process.execPath, [join(root, 'src/action/pr-comment.js'), join(dir, 'r.json'), join(dir, 'c.txt'), join(dir, 'm.json'), 'abcdef1', 'demo', join(dir, 'body.md'), join(dir, 'ann.txt')], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  try {
+    writeFileSync(join(dir, 'r.json'), JSON.stringify({ findings: [f()] }));
+    writeFileSync(join(dir, 'c.txt'), 'demo/app/api/files/route.ts\n');
+    const one = `${JSON.stringify(bot(4, `${MARKER}\nold`))}\n`;
+    assert.deepEqual(run(one), { action: 'update', id: 4, remove: [], findings: 1 });
+    assert.deepEqual(run(one.trim()), { action: 'update', id: 4, remove: [], findings: 1 });
+    assert.deepEqual(run(`${JSON.stringify({ id: 2, body: 'hi', user: { login: 'a', type: 'User' } })}\n`), { action: 'create', remove: [], findings: 1 });
+    assert.deepEqual(run(''), { action: 'create', remove: [], findings: 1 });
+    assert.deepEqual(run(JSON.stringify([bot(4, `${MARKER}\nold`), bot(7, `${MARKER}\nnew`)])), { action: 'update', id: 4, remove: [7], findings: 1 });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 // 06 on D226: a file name or a line of evidence from the pull request must not end the annotation
 // and start another workflow command in the log.
 test('annotations: a hostile file name or evidence cannot start another workflow command', () => {
