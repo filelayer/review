@@ -272,6 +272,13 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   character other than a letter, digit or `_` as `_`, and ignores case (its `sanitize` in
   `src/upload-lib.ts`), so `path: apps/web` and `path: apps-web` would share a category. The second
   use stops with the reason and uploads nothing; set `category` on one of them.
+- **The pull request comment reports only what scan reads in the code, in the files the pull request
+  changes.** Who can read or write whose files in route code (FR-A01, FR-A02, FR-A03) needs the
+  skill and is not in it, nor is anything prove finds in a running app. A finding in a file the pull
+  request does not touch is in the job summary and code scanning, not in the comment. The comment
+  lists at most 30 findings and the job summary the rest. Each finding's evidence, up to 300
+  characters of the code line, is written in the comment, which everyone who can see the pull
+  request can read.
 - **Some file names are still not relative to the repository.** The Action's job summary names files
   from `path`. `scan --format sarif` run by hand names them from the folder you scan, unless you give
   it `--sarif-root`.

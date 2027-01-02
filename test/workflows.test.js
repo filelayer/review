@@ -80,6 +80,42 @@ test('no failure is swallowed: every || ends in exit 1, no continue-on-error, no
   assert.match(check, /\*-dev\*\) [^\n]*exit 1;;/, 'the -dev check does not stop the job');
 });
 
+// The one exception to N160, by design and by name (06 on PR 27): the Action's "Pull request
+// comment" step must not fail the job when GitHub refuses the comment, as it does on a pull request
+// from a fork, whose token cannot write; the lines are annotated before, so nothing is lost. Each way
+// out of that step is then say "<why>"; exit 0; fi, so the log says why.
+// Everywhere else an exit 0 is allowed only where a step has nothing to do, named here with how many
+// it has: not by a pattern, since a pattern can be written around (06: a three-line if ! ... then
+// exit 0 passed the one-line pattern this test had first).
+const EXIT0 = {
+  'mcp-registry.yml': { 'Wait until npm serves this version': 1, 'The registry serves this version': 1 },
+};
+test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, always after saying why, and in the named steps that have nothing to do', () => {
+  const action = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
+  const stepName = (st) => /^\s*- name: (.+?)\s*$/m.exec(st.split('\n')[0])?.[1] ?? null;
+  const sources = [['action.yml', action], ...files.map((f) => [f, read(f)])];
+  let named = 0;
+  for (const [f, t] of sources) {
+    for (const st of steps(t).filter((x) => /^\s*- [A-Za-z][\w-]*:/.test(x))) {
+      const c = code(st); const name = stepName(st);
+      const exits = [...c.matchAll(/\bexit 0\b/g)].length;
+      if (f === 'action.yml' && name === 'Pull request comment') {
+        named++;
+        assert.ok(exits >= 1);
+        assert.equal([...c.matchAll(/; then say "[^"\n]+"; exit 0; fi\b/g)].length, exits, 'every exit 0 of the comment step is: then say "<why>"; exit 0; fi');
+        assert.ok(!/\|\|/.test(c), 'the comment step uses no ||');
+        continue;
+      }
+      // A step that holds another list item could hide an exit 0 from the count: there is none
+      // today, and one fails here rather than being skipped.
+      assert.ok(!st.split('\n').slice(1).some((l) => /^\s*- [A-Za-z][\w-]*:/.test(l)), `${f}: step ${JSON.stringify(name)} holds another list item`);
+      assert.equal(exits, EXIT0[f]?.[name] ?? 0, `${f}: step ${JSON.stringify(name)} has ${exits} exit 0`);
+    }
+  }
+  assert.equal(named, 1, 'action.yml has one step named Pull request comment');
+  for (const [f, byName] of Object.entries(EXIT0)) for (const n of Object.keys(byName)) assert.ok(steps(read(f)).some((st) => /^\s*- name: (.+?)\s*$/m.exec(st.split('\n')[0])?.[1] === n), `${f}: no step named ${n}`);
+});
+
 test('no key is given twice: top level, and inside each job', () => {
   for (const f of files) {
     const t = read(f);

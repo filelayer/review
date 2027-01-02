@@ -6,6 +6,16 @@ content types served inline. Made by Filelayer, Apache-2.0.
 
 ## Unreleased
 
+The GitHub Action can now comment on pull requests. With `pr-comment: true` it keeps one comment
+that lists the findings in the files a pull request changes, edits it on each push, and annotates
+their lines. Text from the pull request, such as a file name or a line of evidence, is written only
+inside code spans, and the annotations are escaped as GitHub's workflow commands ask, so a file name
+or a line of code cannot start another command in the log. Only the step that writes the comment
+gets the token, and when GitHub refuses the comment that step says why in the log and does not fail
+the job. When two runs on the same pull request both write a comment, each keeps the oldest and
+deletes the rest; a test plays every order of the two runs' steps and finds one comment at the end
+of each.
+
 One scan now reads at most 50 000 files and 256 MB of them, and looks at most at 200 000 files and
 folders, skipped ones included. Every file read stays in memory until the rules have run, so a folder
 built to be huge, such as a pull request the GitHub Action reviews, could make scan read without end.
