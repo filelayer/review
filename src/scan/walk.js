@@ -1,6 +1,6 @@
 // Read-only walk of the folder the user gave. Never follows a symlink out of it, never opens a
 // secret file, never reads past 1 MB, and never loads or runs anything from the project.
-import { readdirSync, lstatSync, readFileSync } from 'node:fs';
+import { opendirSync, lstatSync, readFileSync } from 'node:fs';
 import { join, relative, extname, basename } from 'node:path';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', '.next', '.nuxt', '.svelte-kit', '.output', '.vercel', '.turbo', '.cache', 'coverage', 'vendor', '.terraform', '__pycache__', '.venv', 'venv', 'target']);
@@ -8,6 +8,15 @@ const SECRET = [/^\.env/i, /\.(pem|key|p12|pfx|jks|keystore|crt|cer)$/i, /^id_(r
 export const ANALYSED = { js: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx'], terraform: ['.tf'], json: ['.json'], yaml: ['.yaml', '.yml'], sql: ['.sql'], firebase: ['.rules'], python: ['.py'], prisma: ['.prisma'] };
 const NOT_ANALYSED = { '.rb': 'Ruby', '.go': 'Go', '.php': 'PHP', '.java': 'Java', '.kt': 'Kotlin', '.cs': 'C#', '.rs': 'Rust', '.ex': 'Elixir', '.exs': 'Elixir', '.swift': 'Swift', '.dart': 'Dart', '.scala': 'Scala' };
 const MAX = 1024 * 1024;
+// What one scan reads in all: every file read is kept in memory until the rules have run, so a tree
+// built to be huge (a pull request the Action reviews, 06 on D226) could otherwise grow it without
+// end. entries counts every name the walk looks at, files and folders, kept or skipped, so a tree
+// of a million empty test files stops too (06 on PR 28). Past any limit the walk stops reading, and
+// the report names the first entry it did not look at. The numbers are a choice, not a measurement.
+export const LIMITS = { files: 50_000, bytes: 256 * 1024 * 1024, entries: 200_000, testDirs: 1000 };
+// The skipped files the report names: of generated code the 20 paths it shows are kept, of tests the
+// count and at most testDirs folders (the report shows 10 and says how many more), the rest counted.
+const KEEP_GENERATED = 20;
 // Code nobody in the project wrote: a generated file says so near its top, and a bundled or minified
 // one has very long lines. Both are skipped and counted, never read: a pattern in a 100 000-character
 // line of a dependency's runtime is not a finding about the app (cold measurement of 0.1.0, 18 Dec:
@@ -60,13 +69,26 @@ export function kindOf(name) {
 }
 
 // tick(count) is called at every entry, with the files kept so far, so that scan can tell a long read.
-export function walk(root, tick = () => {}, { includeTests = false } = {}) {
+export function walk(root, tick = () => {}, { includeTests = false, limits = LIMITS } = {}) {
   const files = [];
-  const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: [], notAnalysed: {}, tests: [] };
+  const stats = { secretSkipped: 0, tooLarge: 0, notWrittenHere: { count: 0, shown: [] }, notAnalysed: {}, tests: { count: 0, dirs: new Set(), moreDirs: false }, stopped: null };
+  let bytes = 0; let entries = 0;
+  const generated = (rel) => { stats.notWrittenHere.count++; if (stats.notWrittenHere.shown.length < KEEP_GENERATED) stats.notWrittenHere.shown.push(rel); };
+  const aTest = (rel) => { stats.tests.count++; const d = rel.split('/').slice(0, -1).join('/') || '.'; if (stats.tests.dirs.has(d)) return; if (stats.tests.dirs.size < (limits.testDirs ?? LIMITS.testDirs)) stats.tests.dirs.add(d); else stats.tests.moreDirs = true; };
+  const stop = (at, limit) => { stats.stopped = { at, files: files.length, bytes, limit }; };
   const visit = (dir) => {
-    let names;
-    try { names = readdirSync(dir); } catch { return; }
+    // A folder is read one name at a time, and no further than the entries left: a folder with
+    // millions of names is never held whole. When it has more names than are left, the walk stops
+    // at the folder and reads none of it, since which names came first is the file system's order
+    // and the report has to be the same on every run. Within the limit the names are sorted.
+    const names = [];
+    let d; let over = false;
+    try { d = opendirSync(dir); } catch { return; }
+    try { for (let e = d.readSync(); e; e = d.readSync()) { if (entries + names.length >= limits.entries) { over = true; break; } names.push(e.name); } } catch { /* unreadable mid-way: what was read is used */ } finally { d.closeSync(); }
+    if (over) { stop(`${relative(root, dir).split('\\').join('/') || '.'}/`, `${limits.entries} files and folders`); return; }
+    entries += names.length;
     for (const name of names.sort()) {
+      if (stats.stopped) return;
       tick(files.length);
       const abs = join(dir, name);
       let st;
@@ -84,10 +106,15 @@ export function walk(root, tick = () => {}, { includeTests = false } = {}) {
       if (name === 'package-lock.json' || name === 'tsconfig.json' || name.endsWith('.lock')) continue;
       if (st.size > MAX) { stats.tooLarge++; continue; }
       const rel = relative(root, abs).split('\\').join('/');
-      if (CODE_KINDS.has(kind) && GENERATED_PATH.test(`/${rel}`)) { stats.notWrittenHere.push(rel); continue; }
-      if (CODE_KINDS.has(kind) && !includeTests && isTestPath(rel)) { stats.tests.push(rel); continue; }
+      if (CODE_KINDS.has(kind) && GENERATED_PATH.test(`/${rel}`)) { generated(rel); continue; }
+      if (CODE_KINDS.has(kind) && !includeTests && isTestPath(rel)) { aTest(rel); continue; }
+      if (files.length >= limits.files || bytes + st.size > limits.bytes) {
+        stop(rel, files.length >= limits.files ? `${limits.files} files` : `${Math.round(limits.bytes / 1024 / 1024)} MB`);
+        return;
+      }
+      bytes += st.size;
       const text = readFileSync(abs, 'utf8');
-      if (CODE_KINDS.has(kind) && notWrittenHere(text)) { stats.notWrittenHere.push(rel); continue; }
+      if (CODE_KINDS.has(kind) && notWrittenHere(text)) { generated(rel); continue; }
       files.push({ rel, kind, text });
     }
   };

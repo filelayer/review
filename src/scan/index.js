@@ -39,7 +39,7 @@ export function scan(dir, options = {}) {
   // the CLI says which folder it is still reading. It is checked as the read goes, with no timer.
   const started = Date.now(); const slowAfter = options.slowAfterMs ?? 10_000; let said = !options.onSlow;
   const tick = (count) => { if (!said && Date.now() - started >= slowAfter) { said = true; options.onSlow(Math.round((Date.now() - started) / 1000), count); } };
-  const { files, stats } = walk(root, tick, { includeTests: options.includeTests });
+  const { files, stats } = walk(root, tick, { includeTests: options.includeTests, ...(options.limits ? { limits: options.limits } : {}) });
   const report = newReport({ kind: 'code', dir: options.displayDir ?? dir, files: files.length });
   report.suppressed = [];
 
@@ -109,14 +109,15 @@ export function scan(dir, options = {}) {
   const kinds = [...new Set(files.map((f) => f.kind))];
   report.checked.push(`${files.length} files (${kinds.join(', ') || 'none'})`, `static rules ${staticRules.join(' ')}`);
   for (const [lang, n] of Object.entries(stats.notAnalysed)) report.notChecked.push({ what: `${n} ${lang} files`, reason: 'this language is not analysed yet' });
+  if (stats.stopped) report.notChecked.push({ what: `${stats.stopped.at} and every file after it in the folder's order`, reason: `stopped reading after ${stats.stopped.files} files and ${Math.round(stats.stopped.bytes / 1024 / 1024)} MB read, the most one scan looks at (${stats.stopped.limit}); scan a smaller folder` });
   if (stats.tooLarge) report.notChecked.push({ what: `${stats.tooLarge} files over 1 MB`, reason: 'skipped' });
-  if (stats.notWrittenHere.length) {
-    const n = stats.notWrittenHere.length; const shown = stats.notWrittenHere.slice(0, 20);
+  if (stats.notWrittenHere.count) {
+    const n = stats.notWrittenHere.count; const shown = stats.notWrittenHere.shown;
     report.notChecked.push({ what: `${n} generated or minified code files: ${shown.join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}`, reason: 'not written in this project (in generated/prisma, .prisma or __generated__, a tool\'s generated header, or minified lines); skipped' });
   }
-  if (stats.tests.length) {
-    const n = stats.tests.length; const dirs = [...new Set(stats.tests.map((r) => r.split('/').slice(0, -1).join('/') || '.'))]; const shown = dirs.slice(0, 10);
-    report.notChecked.push({ what: `${n} test, fixture or seed code files, in ${shown.join(', ')}${dirs.length > shown.length ? ` and ${dirs.length - shown.length} more folders` : ''}`, reason: 'not code the app runs for its users; skipped (--include-tests reads them)' });
+  if (stats.tests.count) {
+    const n = stats.tests.count; const dirs = [...stats.tests.dirs]; const shown = dirs.slice(0, 10);
+    report.notChecked.push({ what: `${n} test, fixture or seed code files, in ${shown.join(', ')}${stats.tests.moreDirs ? (dirs.length > shown.length ? ` and more than ${dirs.length - shown.length} more folders` : ' and other folders') : dirs.length > shown.length ? ` and ${dirs.length - shown.length} more folders` : ''}`, reason: 'not code the app runs for its users; skipped (--include-tests reads them)' });
   }
   if (stats.secretSkipped) report.notChecked.push({ what: `${stats.secretSkipped} secret or credential files`, reason: 'never opened' });
   report.notChecked.push({ what: 'who can read or write whose files in route code (FR-A01, FR-A02, FR-A03), link expiry and revocation (FR-L01, FR-L02)', reason: 'needs reading the code as a reviewer: run the file-review skill in your coding agent' });

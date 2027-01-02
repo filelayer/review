@@ -253,6 +253,13 @@ how to cover it. If an entry is removed, it is because the limitation is gone.
   the code, it is in the report, in every format and in a GitHub Action's log. scan never opens a
   file whose name marks it as secret (.env*, keys, credentials and the like), but it does not look
   for secrets inside the files it reads.
+- **One scan reads at most 50 000 files and 256 MB of them, and looks at most at 200 000 files and
+  folders.** Every file read is kept in memory until the rules have run, so these limits bound what a
+  tree made to be huge makes scan read and keep; how much memory the rules then use is not measured.
+  Past any limit scan stops reading, reviews what it read, and the report names the first file or
+  folder it did not look at; nothing after it is reviewed. A folder with more names than are left is
+  not read at all. Scan a smaller folder, once per part of the repository. The numbers are a choice,
+  not a measurement.
 - **`prove` findings do not appear in SARIF.** SARIF needs a file and line, and a runtime finding
   has none. They appear in text, JSON and Markdown.
 - **The GitHub Action uploads the SARIF report to your repository's code scanning by default.** That

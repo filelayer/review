@@ -16,6 +16,14 @@ the job. When two runs on the same pull request both write a comment, each keeps
 deletes the rest; a test plays every order of the two runs' steps and finds one comment at the end
 of each.
 
+One scan now reads at most 50 000 files and 256 MB of them, and looks at most at 200 000 files and
+folders, skipped ones included. Every file read stays in memory until the rules have run, so a folder
+built to be huge, such as a pull request the GitHub Action reviews, could make scan read without end.
+Past any limit scan stops reading, and the report names the first file or folder it did not look at,
+in the list of what was not checked. The numbers are a choice, not a measurement. Folders are now read
+one name at a time. Of the files skipped as generated code only the 20 paths the report shows are
+kept, and of those skipped as tests the count and at most 1000 of their folders.
+
 ## 0.3.7
 
 This version fixes a note that could name the wrong library, and adds a way to try the reviewer in a
