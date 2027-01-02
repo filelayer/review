@@ -96,6 +96,35 @@ Action once per folder; `category` sets another. The job summary names files fro
 Up to 0.2.0, a `path` other than `.` gave code scanning the wrong file names. `v0` moves to each 0.x release; to pin one exactly, name its full
 commit sha instead.
 
+On a pull request, `pr-comment: true` keeps one comment that lists the findings in the files the
+pull request changes, edited on each push, and annotates their lines. The example below gives the
+job `pull-requests: write` for the comment. The Action uses the workflow's own token and recognises
+its comment by its author, github-actions[bot], so there is no input for another token. When the
+comment cannot be written, the step says so in the log and does not fail the job. scan reads the
+code and runs nothing from it, which is why the example uses `pull_request`, with no
+`pull_request_target` and no secret. What happens on a pull request from a fork, whose token GitHub
+may not let write, has not been measured yet:
+
+    on: pull_request
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: filelayer-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    jobs:
+      review:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              persist-credentials: false
+          - uses: filelayer/review@v0
+            with:
+              pr-comment: true
+              upload-sarif: false
+
 ## In your coding agent
 
 The deterministic checks above see settings and patterns. Who can read or write whose
