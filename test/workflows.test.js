@@ -33,10 +33,19 @@ const steps = (t) => {
   return out;
 };
 
+// One exception, for ci.yml only: \`uses: ./\`, the Action of the commit being tested, which the
+// end-to-end job of the pull request comment runs (D226). It names no other repository and no
+// version, so there is nothing to pin: it is the checked-out code itself. Any other local path, and
+// ./ in any other workflow or in action.yml, still has to be a pinned sha.
 test('every action in every workflow (and action.yml) is pinned to a full commit sha', () => {
   for (const [name, text] of [...files.map((f) => [f, read(f)]), ['action.yml', readFileSync(new URL('../action.yml', import.meta.url), 'utf8')]]) {
-    for (const m of text.matchAll(/uses:\s*([^\s#]+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, `${name}: ${m[1]}`);
+    for (const m of text.matchAll(/uses:\s*([^\s#]+)/g)) {
+      if (name === 'ci.yml' && m[1] === './') continue;
+      assert.match(m[1], /@[0-9a-f]{40}$/, `${name}: ${m[1]}`);
+    }
   }
+  const local = [...code(read('ci.yml')).matchAll(/uses:\s*(\.[^\s#]*)/g)].map((m) => m[1]);
+  assert.ok(local.every((u) => u === './'), `ci.yml: a local action other than ./: ${local}`);
 });
 
 test('no workflow holds an npm token or writes outside publish; id-token only in the publish job and the registry job', () => {
@@ -89,6 +98,8 @@ test('no failure is swallowed: every || ends in exit 1, no continue-on-error, no
 // exit 0 passed the one-line pattern this test had first).
 const EXIT0 = {
   'mcp-registry.yml': { 'Wait until npm serves this version': 1, 'The registry serves this version': 1 },
+  // Not a pull request; a fork, whose token cannot comment; a newer commit, whose run checks.
+  'ci.yml': { "One comment of ours, with demo's findings when the pull request changes demo/": 3 },
 };
 test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, always after saying why, and in the named steps that have nothing to do', () => {
   const action = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
@@ -96,9 +107,16 @@ test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, 
   const sources = [['action.yml', action], ...files.map((f) => [f, read(f)])];
   let named = 0;
   for (const [f, t] of sources) {
-    for (const st of steps(t).filter((x) => /^\s*- [A-Za-z][\w-]*:/.test(x))) {
+    for (const [i, st] of steps(t).filter((x) => /^\s*- [A-Za-z][\w-]*:/.test(x)).entries()) {
       const c = code(st); const name = stepName(st);
+      // 06's NIT on a3f5b818: a step with no name is reported by its place, not as "step null".
+      const at = name === null ? `${i + 1} (no name)` : JSON.stringify(name);
       const exits = [...c.matchAll(/\bexit 0\b/g)].length;
+      // 06's NIT on PR 27: a bare exit leaves with the last command's status, which can be 0, so it
+      // would be an uncounted exit 0. None is allowed in any step. (awk's "{ ...; exit }" is not shell:
+      // it is followed by "}", not by ";" or the end of the line.)
+      const bare = [...c.matchAll(/(?<![.\w$-])exit(?=[ \t]*(?:;|$))/gm)].length;
+      assert.equal(bare, 0, `${f}: step ${at} has ${bare} exit without a status`);
       if (f === 'action.yml' && name === 'Pull request comment') {
         named++;
         assert.ok(exits >= 1);
@@ -108,12 +126,25 @@ test('N160 exception: exit 0 only in the Action\'s "Pull request comment" step, 
       }
       // A step that holds another list item could hide an exit 0 from the count: there is none
       // today, and one fails here rather than being skipped.
-      assert.ok(!st.split('\n').slice(1).some((l) => /^\s*- [A-Za-z][\w-]*:/.test(l)), `${f}: step ${JSON.stringify(name)} holds another list item`);
-      assert.equal(exits, EXIT0[f]?.[name] ?? 0, `${f}: step ${JSON.stringify(name)} has ${exits} exit 0`);
+      assert.ok(!st.split('\n').slice(1).some((l) => /^\s*- [A-Za-z][\w-]*:/.test(l)), `${f}: step ${at} holds another list item`);
+      assert.equal(exits, EXIT0[f]?.[name] ?? 0, `${f}: step ${at} has ${exits} exit 0`);
     }
   }
   assert.equal(named, 1, 'action.yml has one step named Pull request comment');
   for (const [f, byName] of Object.entries(EXIT0)) for (const n of Object.keys(byName)) assert.ok(steps(read(f)).some((st) => /^\s*- name: (.+?)\s*$/m.exec(st.split('\n')[0])?.[1] === n), `${f}: no step named ${n}`);
+});
+
+// 06 on the end-to-end job: two pushes in a row, and the older run, if cancel-in-progress is late,
+// would find no comment (the Action of a stale run writes none) and fail. Its check step reads the
+// pull request's head first, as the Action does, and stops when it is no longer its own.
+test('action-e2e checks the comment only when its commit is still the head of the pull request', () => {
+  const st = steps(read('ci.yml')).find((x) => /- name: One comment of ours/.test(x));
+  assert.ok(st, 'ci.yml has the check step');
+  const c = code(st);
+  assert.match(c, /^\s+HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \}\}\s*$/m);
+  const head = c.search(/live=\$\(gh api "repos\/\$REPO\/pulls\/\$PR" --jq \.head\.sha\)\n\s+if \[ "\$live" != "\$HEAD" \]; then echo "[^"]+"; exit 0; fi/);
+  assert.ok(head > 0, 'the step reads the head of the pull request and stops when it is not its commit');
+  assert.ok(head < c.indexOf('ours.txt'), 'the head is read before the comments are');
 });
 
 test('no key is given twice: top level, and inside each job', () => {
