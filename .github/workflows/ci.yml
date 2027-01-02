@@ -60,6 +60,9 @@ jobs:
           n=$(wc -l < ours.txt | tr -d ' ')
           echo "demo/app/api/files/route.ts changed: $changed; comments of ours: $n"
           if [ "$n" -gt 1 ]; then echo "More than one comment of ours."; exit 1; fi
+          # The comment must be this commit's: one left from an earlier push, never edited, lists the
+          # same findings (PR 29: with one comment already there, the Action could not plan an edit).
+          if [ "$n" = "1" ] && ! base64 -d < ours.txt | grep -qF "**File security review** at ${HEAD:0:7}:"; then echo "The comment of ours was not written for ${HEAD:0:7}."; exit 1; fi
           if [ "$changed" -gt 0 ]; then
             if [ "$n" != "1" ]; then echo "The pull request changes demo's route and there is no comment."; exit 1; fi
             body=$(base64 -d < ours.txt)
